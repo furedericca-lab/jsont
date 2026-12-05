@@ -225,3 +225,9 @@ Local verification: typecheck and production build passed, 18 unit tests and 26 
 On `3c4dea9`, delaying the first QuickJS WASM response by 2,300 ms caused the two-second query watchdog to cancel a valid query before it could run. The worker now prepares exactly the chosen engine under a separate 20-second loading deadline. The caller verifies readiness for the current job and revision, arms the unchanged two-second execution watchdog, and only then authorizes computation. Cancellation and revision changes terminate the worker during either phase; the QuickJS sandbox, internal deadline, memory limit and output bounds stay unchanged. No query engine is fetched by an idle page.
 
 Typecheck, production build, 21 unit tests and all 28 Chromium tests passed, including uncached first downloads for both QuickJS and jq delayed by 2,300 ms. The unit suite checks the independent deadlines and late readiness after cancellation. The separately authorized Seoul cutover still requires public browser, TLS, asset integrity and existing DNS checks; the local checks alone do not prove deployment.
+
+### 2026-12-05 cold share startup repair
+
+The first Seoul candidate could run all four queries on the real Nginx website listener, but an uncached Brotli transfer used up the share worker's five-second computation limit before the codec was ready. Share encoding and decoding now allow up to 20 seconds for the lazy codec to load and initialize. The original five-second operation deadline starts at worker readiness; cancellation, the 128 KiB limits, the 8,000-character link limit and the single Brotli v1 format remain unchanged.
+
+Typecheck, production build, 21 unit tests and 29 Chromium tests passed. The new production-build regression delays the uncached Brotli transfer by 5,300 ms on both link creation and embed reading, then verifies the original JSON is readable. The earlier candidate was rolled back; these local checks are not a Seoul release sign-off.

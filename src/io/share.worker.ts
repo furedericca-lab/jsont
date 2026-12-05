@@ -1,10 +1,19 @@
 import brotli from 'brotli-wasm'
 import { requireJson } from '../json/syntax'
-import { encodeFragment, SHARE_MAX_BYTES } from './share-format'
+import {
+  encodeFragment,
+  SHARE_MAX_BYTES,
+  type ShareRequest,
+  type ShareResponse,
+} from './share-format'
 
-self.onmessage = async ({
-  data,
-}: MessageEvent<{ source: string } | { bytes: Uint8Array }>) => {
+const send = (response: ShareResponse) => self.postMessage(response)
+void brotli.then(
+  () => send({ ready: true }),
+  () => send({ error: 'The share codec could not load.' }),
+)
+
+self.onmessage = async ({ data }: MessageEvent<ShareRequest>) => {
   try {
     const codec = await brotli
     if ('source' in data) {
@@ -12,7 +21,7 @@ self.onmessage = async ({
       if (bytes.length > SHARE_MAX_BYTES)
         throw Error('This JSON is too large for a link. Export a file instead.')
       requireJson(data.source)
-      self.postMessage({
+      send({
         value: encodeFragment(codec.compress(bytes, { quality: 11 })),
       })
     } else {
@@ -42,7 +51,7 @@ self.onmessage = async ({
             ignoreBOM: true,
           }).decode(part.buf)
           requireJson(source)
-          self.postMessage({ value: source })
+          send({ value: source })
         } finally {
           part.free()
         }
@@ -51,7 +60,7 @@ self.onmessage = async ({
       }
     }
   } catch (e) {
-    self.postMessage({
+    send({
       error:
         e instanceof Error
           ? e.message

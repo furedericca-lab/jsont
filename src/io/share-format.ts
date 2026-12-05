@@ -1,5 +1,7 @@
 export const HASH_MAX = 8000
 export const SHARE_MAX_BYTES = 128 * 1024
+export type ShareRequest = { source: string } | { bytes: Uint8Array }
+export type ShareResponse = { ready: true } | { value: string } | { error: string }
 const PREFIX = '#s=v1.'
 export function encodeFragment(bytes: Uint8Array) {
   const value =

@@ -493,6 +493,29 @@ test('F11: Unicode link, malformed recovery, and separate cross-origin iframe em
   await expect(p.getByRole('status')).toContainText('share link')
   await expect(button(p, 'Open sample')).toBeVisible()
 })
+test('F11 cold: sharing and reading wait for a slow first Brotli transfer', async ({
+  page: p,
+  context,
+}) => {
+  let hits = 0
+  await context.route(/\/assets\/brotli_wasm_bg-[\w-]+\.wasm$/, async (route) => {
+    hits++
+    await new Promise((resolve) => setTimeout(resolve, 5300))
+    await route.continue()
+  })
+  await sample(p)
+  await more(p, 'Share')
+  await button(dialog(p), 'Generate link').click()
+  const result = dialog(p).getByRole('textbox', { name: 'Result', exact: true })
+  await expect(result).toBeVisible({ timeout: 12000 })
+  const link = new URL(await result.inputValue())
+  const reader = await context.newPage()
+  await reader.goto('/embed/?view=tree' + link.hash)
+  await expect(button(reader, 'Select node message')).toBeVisible({
+    timeout: 12000,
+  })
+  expect(hits).toBeGreaterThanOrEqual(2)
+})
 test('F11: bounded Brotli output in the workbench and reader', async ({
   page: p,
 }) => {
