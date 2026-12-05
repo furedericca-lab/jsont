@@ -231,3 +231,9 @@ Typecheck, production build, 21 unit tests and all 28 Chromium tests passed, inc
 The first Seoul candidate could run all four queries on the real Nginx website listener, but an uncached Brotli transfer used up the share worker's five-second computation limit before the codec was ready. Share encoding and decoding now allow up to 20 seconds for the lazy codec to load and initialize. The original five-second operation deadline starts at worker readiness; cancellation, the 128 KiB limits, the 8,000-character link limit and the single Brotli v1 format remain unchanged.
 
 Typecheck, production build, 21 unit tests and 29 Chromium tests passed. The new production-build regression delays the uncached Brotli transfer by 5,300 ms on both link creation and embed reading, then verifies the original JSON is readable. The earlier candidate was rolled back; these local checks are not a Seoul release sign-off.
+
+### 2026-12-06 static HTTP Brotli variants
+
+The production build emits smaller Brotli representations using quality 11 and the maximum standard Brotli window (16 MiB). Vite's original files and cache-busting names are unchanged. Serve a Brotli variant only when the client accepts it, prefer it to gzip when both are accepted, send `Content-Encoding: br` and `Vary: Accept-Encoding`, and retain the original representation for gzip or identity fallback. The hosting layer must prevent direct requests to the internal variants directory. This change neither alters the share-link codec nor adds any runtime dependency.
+
+Typecheck, production build, 22 unit tests, and 29 Chromium tests passed. The build produced 24 smaller variants, reducing their combined size from 3,461,445 to 1,110,451 bytes. The unit test verifies decoded byte equality, omission of non-compressible and out-of-scope files, and cleanup of stale variants.

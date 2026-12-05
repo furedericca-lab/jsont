@@ -21,6 +21,8 @@ Use CHROMIUM_PATH=/path/to/chromium if using a separately installed compatible b
 
 The test server illustrates an appropriate Content Security Policy. Keep same-origin scripts and workers, permit **wasm-unsafe-eval** for QuickJS and jq, and do not grant host JavaScript unsafe-eval. CodeMirror/style attributes require inline style support. Use same-origin connect only if HTTPS import is deliberately disabled at the serving layer; otherwise allow HTTPS connect for that explicit user action. The workbench does not require outbound connections on startup, for editing, or for any local tool. Enable normal static MIME types, including application/wasm.
 
+The build adds smaller Brotli variants under `dist/__jsont_brotli/` at quality 11 with the maximum standard window. These files retain the original relative paths and extensions for MIME detection, but contain encoded bytes. When serving negotiated variants, keep that directory internal, serve a variant only to clients that accept Brotli, and send `Content-Encoding: br` and `Vary: Accept-Encoding`. Keep the original files for gzip or identity fallback. The variants are independent of the browser's share-link format.
+
 ## Behavior and boundaries
 
 - The source text belongs to each tab. Tree, CodeMirror, Column, and Table read it; destructive tree operations are transactions with Undo. Formatting and valid JSON download retain duplicate members, key order, and number lexemes. Do not use a parsed JavaScript object as the document of record. CodeMirror edits use its text history while mounted; the workbench's per-tab Undo covers tree operations, programmatic paste, format, and clear. Syntax line numbers follow the original source, so multiple tree rows can point to a single compact source line.

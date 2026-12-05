@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
-    "build": "vite build",
+    "build": "vite build && node scripts/precompress.mjs",
     "test:unit": "vitest run",
     "test:e2e": "playwright test"
   },
