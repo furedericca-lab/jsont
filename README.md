@@ -13,7 +13,7 @@ npm run typecheck
 npm run test:unit
 npm run build
 npx playwright install chromium --only-shell
-npm run test:e2e        # serves dist/ on loopback; does not open the reference site
+npm run test:e2e        # loopback production and development checks only
 git diff --check
 ~~~
 
