@@ -133,6 +133,27 @@ export default function ToolPanel(p: Props) {
     setError('')
     void fn().catch((e) => setError((e as Error).message))
   }
+  function startShare(fn: (hash: string) => void) {
+    stop.current?.()
+    const controller = new AbortController()
+    stop.current = () => controller.abort()
+    setError('')
+    setResult(null)
+    setRunning(true)
+    void fragment(doc.source, controller.signal)
+      .then((hash) => {
+        if (!controller.signal.aborted) fn(hash)
+      })
+      .catch((e: Error) => {
+        if (!controller.signal.aborted) setError(e.message)
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setRunning(false)
+          stop.current = null
+        }
+      })
+  }
   function queryRun() {
     stop.current?.()
     setError('')
@@ -621,9 +642,9 @@ export default function ToolPanel(p: Props) {
         <PanelActions>
           <button
             className="primary"
+            disabled={running}
             onClick={() =>
-              act(() => {
-                const hash = fragment(doc.source)
+              startShare((hash) => {
                 if (name === 'Share') {
                   const u = new URL(location.href)
                   u.search = ''

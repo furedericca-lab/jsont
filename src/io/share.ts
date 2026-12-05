@@ -1,35 +1,43 @@
-import { requireJson } from '../json/syntax'
-export const HASH_MAX = 6000
-export function fragment(source: string) {
-  requireJson(source)
-  const bytes = new TextEncoder().encode(source)
-  if (bytes.length > HASH_MAX)
-    throw Error('This JSON is too large for a link. Export a file instead.')
-  const hash =
-    '#s=v1.' +
-    btoa(Array.from(bytes, (x) => String.fromCharCode(x)).join(''))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '')
-  if (hash.length > HASH_MAX)
-    throw Error('This JSON is too large for a link. Export a file instead.')
-  return hash
-}
-export function unfragment(hash: string) {
-  if (!hash) return ''
-  if (hash.length > HASH_MAX || !/^#s=v1\.[A-Za-z0-9_-]+$/.test(hash))
-    throw Error('Unsupported or oversized share link.')
-  try {
-    const s = new TextDecoder('utf-8', { fatal: true }).decode(
-      Uint8Array.from(
-        atob(hash.slice(6).replace(/-/g, '+').replace(/_/g, '/')),
-        (x) => x.charCodeAt(0),
-      ),
+import { decodeFragment, SHARE_MAX_BYTES } from './share-format'
+
+type Request = { source: string } | { bytes: Uint8Array }
+function run(request: Request, signal?: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason)
+    const worker = new Worker(new URL('./share.worker.ts', import.meta.url), {
+      type: 'module',
+    })
+    const finish = () => {
+      clearTimeout(timeout)
+      signal?.removeEventListener('abort', abort)
+      worker.terminate()
+    }
+    const fail = (error: unknown) => {
+      finish()
+      reject(error)
+    }
+    const abort = () => fail(signal?.reason)
+    const timeout = setTimeout(
+      () => fail(Error('Sharing took too long. Export a file instead.')),
+      5000,
     )
-    requireJson(s)
-    if (fragment(s) !== hash) throw Error()
-    return s
-  } catch {
-    throw Error('The share link does not contain valid UTF-8 JSON.')
-  }
+    signal?.addEventListener('abort', abort, { once: true })
+    worker.onmessage = ({
+      data,
+    }: MessageEvent<{ value: string } | { error: string }>) => {
+      finish()
+      if ('error' in data) reject(Error(data.error))
+      else resolve(data.value)
+    }
+    worker.onerror = () => fail(Error('The share codec could not load.'))
+    worker.postMessage(request)
+  })
+}
+export async function fragment(source: string, signal?: AbortSignal) {
+  if (source.length > SHARE_MAX_BYTES)
+    throw Error('This JSON is too large for a link. Export a file instead.')
+  return run({ source }, signal)
+}
+export async function unfragment(hash: string, signal?: AbortSignal) {
+  return hash ? run({ bytes: decodeFragment(hash) }, signal) : ''
 }

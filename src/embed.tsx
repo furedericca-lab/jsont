@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { views, type View } from './app/state'
 import { Tree, Table, selectedEntry } from './views/structured'
@@ -20,15 +20,25 @@ function Reader() {
     [sel, setSel] = useState('$'),
     [status, setStatus] = useState(''),
     [fallback, setFallback] = useState(false)
-  const [initial] = useState(() => {
-    try {
-      return { source: unfragment(location.hash), error: '' }
-    } catch (e) {
-      return { source: '', error: (e as Error).message }
-    }
+  const [{ source, error, loading }, setDocument] = useState({
+    source: '',
+    error: '',
+    loading: !!location.hash,
   })
-  const { source, error } = initial,
-    t = translator(lang),
+  useEffect(() => {
+    const controller = new AbortController()
+    void unfragment(location.hash, controller.signal)
+      .then((text) => {
+        if (!controller.signal.aborted)
+          setDocument({ source: text, error: '', loading: false })
+      })
+      .catch((e: Error) => {
+        if (!controller.signal.aborted)
+          setDocument({ source: '', error: e.message, loading: false })
+      })
+    return () => controller.abort()
+  }, [])
+  const t = translator(lang),
     parsed = parse(source)
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -106,7 +116,7 @@ function Reader() {
             {error}
           </p>
         ) : !props ? (
-          <p className="panel-pad">{t('No document')}</p>
+          <p className="panel-pad">{t(loading ? 'Loading…' : 'No document')}</p>
         ) : view === 'tree' ? (
           <Tree {...props} />
         ) : view === 'table' ? (

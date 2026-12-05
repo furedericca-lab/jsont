@@ -47,16 +47,6 @@ const labels: Record<View, string> = {
 }
 export const fixture =
   '{\n  "message": "hello",\n  "rows": [{"n": 42}, {"n": 9}],\n  "ok": true\n}'
-function initial() {
-  let source = '',
-    error = ''
-  try {
-    source = unfragment(location.hash)
-  } catch (e) {
-    error = (e as Error).message
-  }
-  return { doc: newDoc(source, source ? 'Shared document' : 'Untitled'), error }
-}
 type Modal =
   | { kind: 'tool'; name: PanelName }
   | { kind: 'menu' | 'files' | 'tabs' | 'https' | 'paste' }
@@ -76,13 +66,13 @@ type Modal =
   | { kind: 'copy'; value: string }
   | { kind: 'edit'; entry: Entry }
 export function Shell() {
-  const [init] = useState(initial),
+  const [initialDoc] = useState(() => newDoc('', 'Untitled')),
     [state, dispatch] = useReducer(reduce, {
-      docs: [init.doc],
-      active: init.doc.id,
+      docs: [initialDoc],
+      active: initialDoc.id,
     })
   const [prefs, setPrefs] = useState(readPrefs),
-    [notice, setNotice] = useState(init.error),
+    [notice, setNotice] = useState(''),
     [modal, setModal] = useState<Modal | null>(null),
     [error, setError] = useState(''),
     [editMode, setEditMode] = useState(false),
@@ -99,7 +89,7 @@ export function Shell() {
   const [parseCache, setParseCache] = useState<{
     source: string
     parsed: Parsed
-  }>(() => ({ source: init.doc.source, parsed: parse(init.doc.source) }))
+  }>(() => ({ source: initialDoc.source, parsed: parse(initialDoc.source) }))
   const file = useRef<HTMLInputElement>(null),
     more = useRef<HTMLButtonElement>(null),
     queryButton = useRef<HTMLButtonElement>(null),
@@ -132,16 +122,29 @@ export function Shell() {
     document.documentElement.style.colorScheme = prefs.theme
   }, [prefs.lang, prefs.theme])
   useEffect(() => {
+    let pending: AbortController | undefined
     function load() {
-      try {
-        const s = unfragment(location.hash)
-        if (s) dispatch({ type: 'add', doc: newDoc(s, 'Shared document') })
-      } catch (e) {
-        setNotice((e as Error).message)
-      }
+      pending?.abort()
+      const controller = new AbortController()
+      pending = controller
+      const hash = location.hash
+      if (!hash) return
+      void unfragment(hash, controller.signal)
+        .then((source) => {
+          if (!controller.signal.aborted && location.hash === hash)
+            dispatch({ type: 'add', doc: newDoc(source, 'Shared document') })
+        })
+        .catch((e: Error) => {
+          if (!controller.signal.aborted && location.hash === hash)
+            setNotice(e.message)
+        })
     }
+    load()
     window.addEventListener('hashchange', load)
-    return () => window.removeEventListener('hashchange', load)
+    return () => {
+      pending?.abort()
+      window.removeEventListener('hashchange', load)
+    }
   }, [])
   const pendingImport = useRef<AbortController | null>(null)
   const cancelImport = () => {

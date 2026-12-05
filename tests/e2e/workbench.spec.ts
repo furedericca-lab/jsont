@@ -3,7 +3,10 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'
 import { basename } from 'node:path'
 import { examples, engines } from '../../src/tools/protocol'
-import { fragment } from '../../src/io/share'
+import { brotliCompressSync } from 'node:zlib'
+import { encodeFragment } from '../../src/io/share-format'
+const fragment = (source: string) =>
+  encodeFragment(brotliCompressSync(Buffer.from(source)))
 const fixture =
   '{\n  "message": "hello",\n  "rows": [{"n": 42}, {"n": 9}],\n  "ok": true\n}'
 const origin = 'http://127.0.0.1:4178'
@@ -425,6 +428,7 @@ test('F11: Unicode link, malformed recovery, and separate cross-origin iframe em
   const url = await (await toolResult(p)).inputValue()
   expect(new URL(url).pathname).toBe('/nested/')
   expect(new URL(url).search).toBe('')
+  expect(new URL(url).hash).toMatch(/^#s=v1\./)
   const ctx = await browser.newContext()
   const fresh = await ctx.newPage()
   await fresh.goto(url)
@@ -460,9 +464,50 @@ test('F11: Unicode link, malformed recovery, and separate cross-origin iframe em
       .evaluate((f) => (f as HTMLIFrameElement).contentDocument === null),
   ).toBe(true)
   await parent.close()
-  await p.goto('/#s=v2.bad')
+  await p.goto('/#s=v2.YQ')
   await expect(p.getByRole('status')).toContainText('Unsupported or oversized')
   await expect(button(p, 'Open sample')).toBeVisible()
+  // The old uncompressed format also used v1; it must not be decoded as JSON.
+  await p.goto('/?legacy=1#s=v1.e30')
+  await expect(p.getByRole('status')).toContainText('share link')
+  await expect(button(p, 'Open sample')).toBeVisible()
+})
+test('F11: bounded Brotli output in the workbench and reader', async ({
+  page: p,
+}) => {
+  const fixture = (bytes: number) =>
+    JSON.stringify('boundary-' + 'x'.repeat(bytes - 11))
+  await p.goto('/' + fragment(fixture(128 * 1024)))
+  await expect(button(p, 'Document tabs')).toContainText('Shared document')
+  await p.goto('/#s=v1.' + 'A'.repeat(7995))
+  await expect(p.getByRole('status')).toContainText('Unsupported or oversized')
+  for (const base of ['/', '/embed/']) {
+    await p.goto(base + fragment(fixture(128 * 1024 + 1)))
+    await expect(
+      p.getByText('The shared JSON exceeds the 128 KiB limit.'),
+    ).toBeVisible()
+  }
+})
+test('F11: sharing checks UTF-8 bytes rather than character count', async ({
+  page: p,
+}) => {
+  await visit(p)
+  const atLimit = '雪'.repeat(43_690)
+  for (const extra of ['', 'x']) {
+    await fill(p, JSON.stringify(atLimit + extra))
+    await more(p, 'Share')
+    await button(dialog(p), 'Generate link').click()
+    if (extra) {
+      await expect(
+        dialog(p).getByText(
+          'This JSON is too large for a link. Export a file instead.',
+        ),
+      ).toBeVisible()
+    } else {
+      await expect(await toolResult(p)).toHaveValue(/#s=v1\./)
+    }
+    await close(p)
+  }
 })
 test('F12/F13: diagram SVG and PNG are safe; mock stays local and settings persist', async ({
   page: p,

@@ -24,6 +24,7 @@
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@jmespath-community/jmespath": "1.6.0",
     "@lezer/highlight": "1.2.5",
+    "brotli-wasm": "3.0.1",
     "codemirror": "6.0.2",
     "jq-wasm": "3.0.0-jq-1.8.2",
     "jsonc-parser": "3.3.1",

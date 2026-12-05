@@ -10,7 +10,12 @@ import {
 } from '../../src/json/syntax'
 import { editTree, format, minify } from '../../src/json/format'
 import { convert, diff, type Format } from '../../src/json/tools'
-import { fragment, unfragment } from '../../src/io/share'
+import {
+  decodeFragment,
+  encodeFragment,
+  SHARE_MAX_BYTES,
+} from '../../src/io/share-format'
+import { fragment } from '../../src/io/share'
 import { importFile, httpsUrl, safeName } from '../../src/io/files'
 import { diagram, svg } from '../../src/tools/diagram'
 import { validateSchema } from '../../src/tools/schema'
@@ -196,18 +201,16 @@ describe('F07–F12: formatting, schema, diff, conversions and sharing', () => {
         expect(() => convert('1', target)).toThrow('object root')
       else expect(typeof convert('1', target)).toBe('string')
     })
-  it('preserves Unicode in fragments and bounds malformed/oversized input', () => {
-    const h = fragment(attack)
-    expect(h).toMatch(/^#s=v1\.[A-Za-z0-9_-]+$/)
-    expect(unfragment(h)).toBe(attack)
-    for (const bad of [
-      '#s=v2.abc',
-      '#s=v1._',
-      '#s=v1.%%',
-      '#s=v1.' + 'a'.repeat(6001),
-    ])
-      expect(() => unfragment(bad)).toThrow()
-    expect(() => fragment(JSON.stringify('x'.repeat(6000)))).toThrow(
+  it('bounds sharing fragments and rejects old or noncanonical encoding', async () => {
+    const bytes = new Uint8Array(5995).fill(42)
+    const hash = encodeFragment(bytes)
+    expect(hash.startsWith('#s=v1.')).toBe(true)
+    expect(hash).toHaveLength(8000)
+    expect(decodeFragment(hash)).toEqual(bytes)
+    expect(() => encodeFragment(new Uint8Array(5996))).toThrow('too large')
+    for (const bad of ['#s=v2.YQ', '#s=v1._', '#s=v1.YR', hash + 'a'])
+      expect(() => decodeFragment(bad)).toThrow()
+    await expect(fragment('x'.repeat(SHARE_MAX_BYTES + 1))).rejects.toThrow(
       'too large',
     )
   })
