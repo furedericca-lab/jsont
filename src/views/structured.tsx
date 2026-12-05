@@ -64,7 +64,7 @@ export function Tree(props: Props) {
     [pageSize, setPageSize] = useState(220),
     [filter, setFilter] = useState('')
   const line = useMemo(() => lineIndex(source), [source])
-  const rows = useMemo(() => {
+  const { rows, searchLimited } = useMemo(() => {
     const result: {
       e: Entry
       depth: number
@@ -77,12 +77,8 @@ export function Tree(props: Props) {
     const needle = filter.trim().toLowerCase()
     let scan = 0
     function walk(e: Entry, depth: number) {
-      if (
-        result.length >= pageSize + from ||
-        depth > 128 ||
-        (needle && ++scan > 4000)
-      )
-        return
+      if (result.length >= pageSize + from || depth > 128) return
+      if (needle && ++scan > 4000) return
       const branch = e.node.type === 'object' || e.node.type === 'array'
       const open =
         branch &&
@@ -98,7 +94,7 @@ export function Tree(props: Props) {
       if (open || needle) {
         const max = Math.min(
           e.node.children?.length ?? 0,
-          needle ? 2000 : pageSize + from,
+          needle ? Infinity : pageSize + from,
         )
         for (
           let i = 0;
@@ -120,7 +116,7 @@ export function Tree(props: Props) {
         result.push({ e, depth, branch, open, end: true })
     }
     walk(tree, 0)
-    return result
+    return { rows: result, searchLimited: !!needle && scan > 4000 }
   }, [root, overrides, mode, pageSize, from, filter, nav])
   return (
     <section
@@ -139,7 +135,10 @@ export function Tree(props: Props) {
             aria-label={t('Search paths')}
             placeholder={t('Search paths')}
             value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+            onChange={(e) => {
+              setFilter(e.target.value)
+              setFrom(0)
+            }}
           />
         ) : (
           <div className="row actions">
@@ -165,6 +164,18 @@ export function Tree(props: Props) {
           </div>
         )}
       </div>
+      {searchLimited && (
+        <p className="notice panel-pad" role="status">
+          {t(
+            'Search checked only the first 4,000 nodes. Browse deeper paths in Tree or Text.',
+          )}
+        </p>
+      )}
+      {nav && filter.trim() && !rows.length && !searchLimited && (
+        <p className="panel-pad" role="status">
+          {t('No matching paths.')}
+        </p>
+      )}
       <div className="tree-scroll" role="list">
         {rows.slice(from).map(({ e, depth, branch, open, end }) => (
           <div
@@ -275,11 +286,16 @@ export function Table({ root, source, selection, select, t }: Props) {
   const children = entries(e, limit)
   const objectRows =
     e.node.type === 'array' && children.some((r) => r.node.type === 'object')
-  const cols = objectRows
-    ? [
-        ...new Set(children.flatMap((r) => entries(r, 32).map((c) => c.label))),
-      ].slice(0, 24)
+  const availableCols = objectRows
+    ? [...new Set(children.flatMap((r) => entries(r, 32).map((c) => c.label)))]
     : []
+  const cols = availableCols.slice(0, 24)
+  const columnsLimited =
+    objectRows &&
+    (availableCols.length > 24 ||
+      children.some(
+        (r) => r.node.type === 'object' && (r.node.children?.length ?? 0) > 32,
+      ))
   const drill = (entry: Entry) => {
     select(entry)
     if (entry.node.type === 'object' || entry.node.type === 'array') {
@@ -307,6 +323,13 @@ export function Table({ root, source, selection, select, t }: Props) {
           {t(density ? 'Comfortable' : 'Compact')}
         </button>
       </div>
+      {columnsLimited && (
+        <p className="notice panel-pad" role="status">
+          {t(
+            'Column preview is limited to 24 columns. Open a row to see its remaining fields.',
+          )}
+        </p>
+      )}
       <div className={'data-scroll ' + (density ? 'compact' : '')}>
         <table>
           <thead>

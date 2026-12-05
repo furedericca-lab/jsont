@@ -7,6 +7,9 @@ import { fragment } from '../../src/io/share'
 const fixture =
   '{\n  "message": "hello",\n  "rows": [{"n": 42}, {"n": 9}],\n  "ok": true\n}'
 const origin = 'http://127.0.0.1:4178'
+test.beforeAll(async () => {
+  await mkdir('output', { recursive: true })
+})
 const button = (p: Page | Locator, name: string) =>
   p.getByRole('button', { name, exact: true })
 const dialog = (p: Page) => p.getByRole('dialog')
@@ -764,4 +767,152 @@ test('Developer Strict Mode remount leaves one editor and one worker per query',
     await expect(await toolResult(p)).toHaveValue('[\n  42,\n  9\n]')
   }
   expect(workers).toBe(4)
+})
+
+test('F10 audit: JMESPath object truthiness, filters and prototype-like keys are handled as data', async ({
+  page: p,
+}) => {
+  await sample(p)
+  await button(p, 'Query').click()
+  await dialog(p).getByLabel('Query engine').selectOption('JMESPath')
+  const run = async (query: string) => {
+    await dialog(p).getByLabel('Query input').fill(query)
+    await button(dialog(p), 'Run').click()
+    return JSON.parse(await (await toolResult(p)).inputValue()) as unknown
+  }
+  expect(await run('rows[0] || rows[1]')).toEqual({ n: 42 })
+  expect(await run('rows[?@].n')).toEqual([42, 9])
+  await close(p)
+  await fill(
+    p,
+    '{"rows":[{},{"hasOwnProperty":0,"__proto__":{"marker":true},"constructor":12,"prototype":13}]}',
+  )
+  await button(p, 'Query').click()
+  await dialog(p).getByLabel('Query engine').selectOption('JMESPath')
+  const second = JSON.parse(
+    '{"hasOwnProperty":0,"__proto__":{"marker":true},"constructor":12,"prototype":13}',
+  )
+  expect(await run('rows[0] || rows[1]')).toEqual(second)
+  expect(await run('rows[?@]')).toEqual([second])
+  expect(await run('rows[0].constructor')).toBeNull()
+  expect(await run('rows[1]."__proto__".marker')).toBe(true)
+  expect(
+    await p.evaluate(() => Object.hasOwn(Object.prototype, 'marker')),
+  ).toBe(false)
+})
+
+test('F09 audit: parsed XML preserves CR in text and CR/LF/Tab in attributes', async ({
+  page: p,
+}) => {
+  await sample(p)
+  await fill(
+    p,
+    JSON.stringify({ message: 'a\rb\nc\td', 'a\tb\nc\rd': 'sample' }),
+  )
+  await more(p, 'Convert')
+  await dialog(p).getByLabel('Format output').selectOption('XML')
+  await button(dialog(p), 'Convert').click()
+  const xml = await (await toolResult(p)).inputValue()
+  expect(
+    await p.evaluate((xml) => {
+      const doc = new DOMParser().parseFromString(xml, 'application/xml')
+      return {
+        error: doc.querySelector('parsererror')?.textContent ?? null,
+        text: doc.querySelector('message')?.textContent,
+        key: doc.querySelector('entry')?.getAttribute('key'),
+      }
+    }, xml),
+  ).toEqual({ error: null, text: 'a\rb\nc\td', key: 'a\tb\nc\rd' })
+})
+
+test('F02 audit: cancel a pending HTTPS request without opening a tab or closing a later dialog', async ({
+  page: p,
+}) => {
+  await sample(p)
+  let allowReply!: () => void
+  const reply = new Promise<void>((resolve) => {
+    allowReply = resolve
+  })
+  let seen!: () => void
+  const seenRequest = new Promise<void>((resolve) => {
+    seen = resolve
+  })
+  let finished!: () => void
+  const handlerFinished = new Promise<void>((resolve) => {
+    finished = resolve
+  })
+  const url = 'https://fixture.invalid/delayed'
+  await p.route(url, async (route) => {
+    seen()
+    await reply
+    try {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: '{"cancelled":true}',
+        headers: { 'access-control-allow-origin': '*' },
+      })
+    } catch {
+      /* the browser may have disposed of the intercepted request */
+    } finally {
+      finished()
+    }
+  })
+  await more(p, 'HTTPS import')
+  await dialog(p).getByLabel('HTTPS URL').fill(url)
+  await button(dialog(p), 'Confirm').click()
+  const aborted = p.waitForEvent('requestfailed', (r) => r.url() === url)
+  await button(dialog(p), 'Confirm').click()
+  await seenRequest
+  await button(dialog(p), 'Cancel').click()
+  await button(p, 'Settings').click()
+  allowReply()
+  await handlerFinished
+  expect((await aborted).failure()?.errorText).toMatch(/ABORTED/)
+  await expect(dialog(p)).toHaveAccessibleName('Settings')
+  await close(p)
+  await button(p, 'Document tabs').click()
+  await expect(dialog(p).getByRole('listitem')).toHaveCount(1)
+  await close(p)
+  await expect(button(p, 'Select node message')).toBeVisible()
+})
+
+test('F06 audit: wide paths are found past 2,000 and limited previews are disclosed', async ({
+  page: p,
+}) => {
+  await visit(p)
+  const record = Object.fromEntries(
+    Array.from({ length: 4010 }, (_, i) => ['field_' + (i + 1), i]),
+  )
+  await upload(p, 'wide.json', Buffer.from(JSON.stringify(record)))
+  await button(p, 'Column').click()
+  const lookup = p.getByRole('textbox', { name: 'Search paths' })
+  await lookup.fill('field_2001')
+  await expect(button(p, 'Select node field_2001')).toBeVisible()
+  await button(p, 'Select node field_2001').click()
+  await expect(p.locator('.nav-tree .path')).toHaveText('$/field_2001')
+  await lookup.fill('field_4010')
+  await expect(
+    p.getByRole('status').filter({ hasText: 'first 4,000 nodes' }),
+  ).toBeVisible()
+  await expect(button(p, 'Select node field_4010')).toHaveCount(0)
+  await upload(
+    p,
+    'table.json',
+    Buffer.from(
+      JSON.stringify([Object.fromEntries(Object.entries(record).slice(0, 40))]),
+    ),
+  )
+  await button(p, 'Table').click()
+  await expect(
+    p.getByRole('status').filter({ hasText: 'limited to 24 columns' }),
+  ).toBeVisible()
+  await expect(
+    p.getByRole('columnheader', { name: 'field_25', exact: true }),
+  ).toHaveCount(0)
+  await p
+    .getByRole('rowheader')
+    .getByRole('button', { name: '0', exact: true })
+    .click()
+  await expect(button(p, 'field_40')).toBeVisible()
 })

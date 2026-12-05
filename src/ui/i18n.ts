@@ -1,4 +1,9 @@
 const zh: Record<string, string> = {
+  'Search checked only the first 4,000 nodes. Browse deeper paths in Tree or Text.':
+    '仅搜索了前 4,000 个节点。可在树形或文本视图中继续查找。',
+  'No matching paths.': '没有匹配的路径。',
+  'Column preview is limited to 24 columns. Open a row to see its remaining fields.':
+    '仅预览前 24 列。点击行可查看其余字段。',
   'Paste JSON': '粘贴 JSON',
   Method: '方法',
   View: '视图',

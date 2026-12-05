@@ -22,7 +22,7 @@ export default defineConfig({
       '@codemirror/lint',
       '@lezer/highlight',
       '@cfworker/json-schema',
-      'jmespath',
+      '@jmespath-community/jmespath',
       'jsonpath-plus',
       'jq-wasm',
       'quickjs-emscripten-core',

@@ -108,8 +108,8 @@ async function compute({ source, query, engine }: Job) {
   let value: unknown
   try {
     if (engine === 'JMESPath') {
-      const { default: jmes } = await import('jmespath')
-      value = jmes.search(data, query)
+      const { search } = await import('@jmespath-community/jmespath')
+      value = search(data, query)
     } else {
       const { JSONPath } = await import('jsonpath-plus')
       value = JSONPath({ path: query, json: data, eval: false })

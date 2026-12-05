@@ -83,14 +83,22 @@ const xml = (s: string) =>
         "'": '&apos;',
       })[c]!,
   )
-function xmlText(s: string) {
+function xmlText(s: string, attribute = false) {
   if (
     /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\uD800-\uDFFF]/u.test(
       s,
     )
   )
     throw Error('XML cannot represent a character in this value.')
-  return xml(s)
+  const escaped = xml(s)
+  // XML parsers normalize literal CR in text, and all literal attribute
+  // whitespace. References are resolved after that normalization.
+  return attribute
+    ? escaped
+        .replace(/\r/g, '&#13;')
+        .replace(/\t/g, '&#9;')
+        .replace(/\n/g, '&#10;')
+    : escaped.replace(/\r/g, '&#13;')
 }
 function toXml(s: string, n: Ast, tag = 'root', attr = ''): string {
   const body =
@@ -99,7 +107,7 @@ function toXml(s: string, n: Ast, tag = 'root', attr = ''): string {
           .map(([k, v]) =>
             /^(?!xml)[A-Za-z_][\w.-]*$/i.test(k)
               ? toXml(s, v, k)
-              : toXml(s, v, 'entry', ' key="' + xmlText(k) + '"'),
+              : toXml(s, v, 'entry', ' key="' + xmlText(k, true) + '"'),
           )
           .join('')
       : n.type === 'array'

@@ -32,8 +32,8 @@ export function httpsUrl(text: string) {
     throw Error('Only HTTPS URLs without credentials are allowed.')
   return u
 }
-export async function importUrl(u: URL) {
-  const sig = AbortSignal.timeout(8000)
+export async function importUrl(u: URL, cancel: AbortSignal) {
+  const sig = AbortSignal.any([cancel, AbortSignal.timeout(8000)])
   try {
     const r = await fetch(u, {
       mode: 'cors',
@@ -70,8 +70,10 @@ export async function importUrl(u: URL) {
       bytes.set(c, p)
       p += c.length
     }
+    sig.throwIfAborted()
     return decode(bytes)
   } catch (e) {
+    cancel.throwIfAborted()
     if (e instanceof TypeError || sig.aborted)
       throw Error(
         'HTTPS import failed. Check CORS, redirects, reachability, or timeout.',

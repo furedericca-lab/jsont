@@ -72,6 +72,7 @@ type Modal =
       body: string
       confirm: () => void | Promise<void>
     }
+  | { kind: 'https-confirm'; url: URL }
   | { kind: 'copy'; value: string }
   | { kind: 'edit'; entry: Entry }
 export function Shell() {
@@ -142,12 +143,21 @@ export function Shell() {
     window.addEventListener('hashchange', load)
     return () => window.removeEventListener('hashchange', load)
   }, [])
+  const pendingImport = useRef<AbortController | null>(null)
+  const cancelImport = () => {
+    const current = pendingImport.current
+    pendingImport.current = null
+    current?.abort()
+  }
+  useEffect(() => cancelImport, [])
   const close = () => {
+    cancelImport()
     setModal(null)
     setError('')
     setBusy(false)
   }
   const pop = (m: Modal) => {
+    cancelImport()
     setError('')
     setBusy(false)
     setInput(
@@ -627,6 +637,48 @@ export function Shell() {
       </form>
     )
   }
+  if (modal?.kind === 'https-confirm') {
+    heading = t('HTTPS import')
+    const { url } = modal
+    modalBody = (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (pendingImport.current) return
+          const request = new AbortController()
+          pendingImport.current = request
+          setError('')
+          setBusy(true)
+          void importUrl(url, request.signal)
+            .then(
+              (source) => {
+                if (pendingImport.current === request)
+                  add(source, 'HTTPS import')
+              },
+              (reason: unknown) => {
+                if (pendingImport.current === request)
+                  setError((reason as Error).message)
+              },
+            )
+            .finally(() => {
+              if (pendingImport.current !== request) return
+              pendingImport.current = null
+              setBusy(false)
+            })
+        }}
+      >
+        <p>
+          {tr(
+            t,
+            'Fetch once from this origin and open the result in a new tab? ',
+            '向此来源发出一次请求，并在新标签页打开结果？ ',
+          ) + url.origin}
+        </p>
+        {busy && <p role="status">{t('Loading…')}</p>}
+        {buttons}
+      </form>
+    )
+  }
   if (modal?.kind === 'https') {
     heading = t('HTTPS import')
     modalBody = (
@@ -634,17 +686,7 @@ export function Shell() {
         onSubmit={(e) =>
           form(e, () => {
             const u = httpsUrl(input)
-            pop({
-              kind: 'confirm',
-              title: t('HTTPS import'),
-              body:
-                tr(
-                  t,
-                  'Fetch once from this origin and open the result in a new tab? ',
-                  '向此来源发出一次请求，并在新标签页打开结果？ ',
-                ) + u.origin,
-              confirm: async () => add(await importUrl(u), 'HTTPS import'),
-            })
+            pop({ kind: 'https-confirm', url: u })
           })
         }
       >
