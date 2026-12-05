@@ -8,23 +8,24 @@ related_scopes:
 related_files:
   - README.md
   - .scopes/jsont-static-workbench/jsont-static-workbench-contract.md
-tags: [architecture, static-site, privacy, nginx, vite]
+tags: [architecture, static-site, privacy, nginx, react, vite, typescript]
 decision_date: 2026-12-05
 last_checked: 2026-12-05
-updated: 2026-12-05T09:48:00Z
+updated: 2026-12-05T10:04:38Z
 ---
 
 # Static browser workbench with no runtime service
 
 ## Decision
 
-Build an independent static frontend with Vite, strict TypeScript, native DOM/CSS, and a focused CodeMirror 6 editor. The deployed artifact is a directory of files. There is no production Node process, database, network query execution, or dependency on the reference service. Use browser workers for expensive compute and lazy-load large feature code and WASM. The active scope specifies the measurable cost, feature, and release constraints.
+Build an independent static frontend with React, Vite, strict TypeScript and a focused CodeMirror 6 editor. React renders the shell and views in the browser; Vite builds two static entrypoints. The deployed artifact is a directory of files; no SSR, production Node process, database, network query execution, or dependency on the reference service is required. Use browser workers for expensive compute and lazy-load large feature code and WASM. The active scope specifies the measurable cost, feature, and release constraints.
 
-Vite and TypeScript are already familiar in the Spica workspace (Astrolabe client, FitnessDog, and qq-bulk-sender); reuse the build/test conventions, not the full React runtime. This workbench has one shell, one document state model, and a small set of overlays. Reconsider the absence of a UI framework only if implementation evidence shows it meaningfully reduces maintenance without missing the performance budget.
+The user chose the same frontend combination used by the Astrolabe client. This supersedes the initial suggestion of a framework-free shell: familiar React patterns are preferable for the shared state across tabs, modes and overlays. Reuse the stack and development conventions, not Astrolabe's domain components, dependencies, infrastructure or routing architecture. Keep document logic framework-independent; CodeMirror remains an imperative editor mounted only when needed. Include React in the measured first-load budget.
 
 ## Alternatives
 
 - Reverse proxy or copy deployed bundles: retains third-party outages, tracking/dependency coupling or unclear redistribution rights; rejected.
+- Build a framework-free shell: would avoid the React bundle but would require separate UI lifecycle conventions. Superseded by the user's explicit stack choice.
 - Reproduce the full Vue/Vuetify/Monaco stack: reachable but more first-load runtime and CSS than this static workbench needs; rejected as the default.
 - Use a backend for everything: exceeds the required runtime footprint and unnecessarily transmits JSON; rejected.
 - Use a static core plus a separate service for public temporary endpoints or multi-device state: possible, but separate authorization and a threat model are required. A static preview must never advertise a public URL or pretend to authenticate users.

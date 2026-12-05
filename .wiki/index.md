@@ -3,8 +3,9 @@ title: Project Wiki Index
 type: wiki-index
 status: current
 generated_by: /root/.codex/skills/wiki-note/scripts/wiki_note.py
-updated: 2026-12-05T09:55:37Z
+updated: 2026-12-05T10:04:56Z
 ---
+
 
 
 
@@ -12,14 +13,14 @@ updated: 2026-12-05T09:55:37Z
 # Project Wiki Index
 
 <!-- BEGIN AUTO -->
-- Last rebuilt: 2026-12-05T09:55:37Z
+- Last rebuilt: 2026-12-05T10:04:56Z
 - Page count: 2
 
 ## By Type
 
 ### decision
 
-- [Static browser workbench with no runtime service](decisions/0001-static-browser-workbench.md) | status: accepted | updated: 2026-12-05T09:48:00Z
+- [Static browser workbench with no runtime service](decisions/0001-static-browser-workbench.md) | status: accepted | updated: 2026-12-05T10:04:38Z
 
 ### reference
 
@@ -36,7 +37,7 @@ updated: 2026-12-05T09:55:37Z
 
 ## Recently Updated
 
-- 2026-12-05T09:48:00Z | [Static browser workbench with no runtime service](decisions/0001-static-browser-workbench.md)
+- 2026-12-05T10:04:38Z | [Static browser workbench with no runtime service](decisions/0001-static-browser-workbench.md)
 - 2026-12-05T09:48:00Z | [JSONT public reference walkthrough](reference/reference-site-observations.md)
 
 ## Stale Or Draft
