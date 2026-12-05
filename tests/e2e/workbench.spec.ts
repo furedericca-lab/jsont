@@ -371,6 +371,27 @@ for (const engine of engines)
       await expect(p.locator('.active-tab')).toContainText('Query result')
     },
   )
+for (const [engine, asset] of [
+  ['JS Function', /\/assets\/emscripten-module-[\w-]+\.wasm$/],
+  ['JQ Cmd', /\/assets\/jq-[\w-]+\.wasm$/],
+] as const)
+  test('F10 cold: ' + engine + ' runs after a slow first WASM transfer', async ({
+    page: p,
+    context,
+  }) => {
+    let hits = 0
+    await context.route(asset, async (route) => {
+      hits++
+      await new Promise((resolve) => setTimeout(resolve, 2300))
+      await route.continue()
+    })
+    await sample(p)
+    await button(p, 'Query').click()
+    await dialog(p).getByLabel('Query engine').selectOption(engine)
+    await button(dialog(p), 'Run').click()
+    await expect(await toolResult(p)).toHaveValue('[\n  42,\n  9\n]')
+    expect(hits).toBeGreaterThan(0)
+  })
 test('F10: worker cannot access host, watchdog and explicit cancellation are effective', async ({
   page: p,
 }) => {

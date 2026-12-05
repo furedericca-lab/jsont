@@ -15,6 +15,8 @@ export type Job = {
 export type Reply =
   | { id: string; revision: number; ok: true; text: string }
   | { id: string; revision: number; ok: false; error: string }
+export type QueryRequest = { job: Job } | { execute: true }
+export type QueryResponse = { id: string; revision: number; ready: true } | Reply
 export const examples: Record<Engine, string> = {
   'JS Function': 'data.rows.map(r => r.n)',
   JMESPath: 'rows[].n',

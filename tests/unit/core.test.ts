@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   entries,
   parse,
@@ -19,9 +19,87 @@ import { fragment } from '../../src/io/share'
 import { importFile, httpsUrl, safeName } from '../../src/io/files'
 import { diagram, svg } from '../../src/tools/diagram'
 import { validateSchema } from '../../src/tools/schema'
+import { runQuery, type Job, type QueryResponse } from '../../src/tools/query'
 import { newDoc, reduce } from '../../src/app/state'
 const attack =
   '{"x":"<script>alert(1)</script>","a~/":{"n":9007199254740993,"zero":-0,"exp":9e999},"x":"雪","__proto__":{"polluted":true}}'
+describe('F10: query worker deadlines', () => {
+  const job: Job = {
+    id: 'job',
+    revision: 1,
+    source: '{"n":42}',
+    query: 'data.n',
+    engine: 'JS Function',
+  }
+  function start() {
+    vi.useFakeTimers()
+    class TestWorker {
+      postMessage = vi.fn()
+      terminate = vi.fn()
+      onmessage?: (event: { data: QueryResponse }) => void
+    }
+    const worker = new TestWorker()
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          return worker
+        }
+      },
+    )
+    const receive = vi.fn()
+    const cancel = runQuery(job, receive)
+    const ready = () =>
+      worker.onmessage?.({
+        data: { id: job.id, revision: job.revision, ready: true },
+      })
+    return { worker, receive, cancel, ready }
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+  it('does not issue execution or spend its watchdog budget before readiness', () => {
+    const { worker, receive, ready } = start()
+    vi.advanceTimersByTime(3000)
+    expect(worker.postMessage.mock.calls).toEqual([[{ job }]])
+    expect(receive).not.toHaveBeenCalled()
+    ready()
+    expect(worker.postMessage).toHaveBeenLastCalledWith({ execute: true })
+    vi.advanceTimersByTime(1999)
+    expect(receive).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(receive).toHaveBeenCalledWith({
+      id: job.id,
+      revision: job.revision,
+      ok: false,
+      error: 'Time limit (2 s). Query cancelled.',
+    })
+    expect(worker.terminate).toHaveBeenCalledOnce()
+  })
+  it('terminates stalled initialization and ignores late readiness', () => {
+    const { worker, receive, ready } = start()
+    vi.advanceTimersByTime(20000)
+    ready()
+    expect(receive).toHaveBeenCalledExactlyOnceWith({
+      id: job.id,
+      revision: job.revision,
+      ok: false,
+      error: 'The query engine took too long to load. Try again.',
+    })
+    expect(worker.postMessage).toHaveBeenCalledOnce()
+    expect(worker.terminate).toHaveBeenCalledOnce()
+  })
+  it('cancels initialization without starting execution or delivering a result', () => {
+    const { worker, receive, cancel, ready } = start()
+    cancel()
+    ready()
+    vi.advanceTimersByTime(20000)
+    expect(worker.postMessage).toHaveBeenCalledOnce()
+    expect(worker.terminate).toHaveBeenCalledOnce()
+    expect(receive).not.toHaveBeenCalled()
+  })
+})
 describe('F01–F06: source integrity and document lifecycle', () => {
   it('strict accepts scalars, preserves invalid source, and bounds depth and input bytes', () => {
     expect(parse('true').kind).toBe('valid')
