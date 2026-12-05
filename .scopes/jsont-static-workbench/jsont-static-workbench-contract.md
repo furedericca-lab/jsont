@@ -1,15 +1,15 @@
 ---
 description: Implement and verify a self-hosted static JSON workbench with reference-aligned visuals and explicit cloud-feature boundaries.
-status: planned
+status: active
 ---
 
 # Scope Contract: JSONT Static Workbench
 
 ## Context
 
-- **Scope:** `jsont-static-workbench`. **State:** planned; product implementation has not started. **Owner:** the scope is canonical; the local model implements and returns its evidence to Codex for independent review.
+- **Scope:** `jsont-static-workbench`. **State:** implementation candidate prepared for independent owner review. **Owner:** this contract is canonical. Dot implements directly and returns the branch, commit and evidence to the owner.
 - User intent: stop relying on a reverse-proxied UI eventually; reproduce the public [JSONT workbench](https://www.jsont.run/) desktop appearance and functional effects where feasible; prefer lower cost and familiar technology. The approved planning handoff does not authorize production deployment.
-- Origin: `furedericca-lab/jsont`. Work on `main` or an implementation branch as appropriate for the user's handoff; do not rewrite shared history or publish implementation unless authorized.
+- Origin: [furedericca-lab/jsont](https://github.com/furedericca-lab/jsont). Implementation is isolated on the feat/static-workbench branch. The owner authorized committing and pushing the candidate, not merging or deploying it.
 - Read [reference observations](../../.wiki/reference/reference-site-observations.md) and [the architectural decision](../../.wiki/decisions/0001-static-browser-workbench.md). They are facts and rationale, not another plan.
 
 ## Findings
@@ -37,13 +37,13 @@ A checked-in, independently built browser tool plus tests, build/review instruct
 | --- | --- |
 | `package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts` | React/React DOM, Vite's React plugin, strict TypeScript with JSX, pinned dependencies, relative production assets, and separate workbench/embed HTML entrypoints. Node 22.12+ on a supported LTS line, or a documented compatible newer version; verify the effective Vite engine constraint. |
 | `index.html`, `embed/index.html`, `src/main.tsx`, `src/embed.tsx` | Separate React roots for the workbench and minimal embedded reader; the reader must not mount the workbench. No inline dynamic scripts or template HTML derived from payloads. |
-| `src/app/state.ts`, `src/app/document.ts`, `src/app/actions.ts` | Explicit store, per-tab source and revisions, reducer/action ownership, error routing, close/export guards; no globals as source of truth. |
+| `src/app/state.ts`, `src/ui/shell.tsx` | Explicit store, per-tab source and revisions, reducer/action ownership, error routing, close/export guards; no globals as source of truth. |
 | `src/ui/shell.tsx`, `src/ui/styles.css`, `src/ui/i18n.ts` | React toolbar/overflow/rail/footer, responsive sizing, shared tokens and localized labels, dialogs and announcements. |
-| `src/views/{tree,text,column,table}.tsx` | Distinct React views over one document model; lazy import CodeMirror 6 and heavy renderers when appropriate. |
-| `src/json/{syntax,format,paths,diff,convert,schema}.ts` | AST/lexeme preservation, validation and deterministic transformations; pure operations available for unit tests. |
-| `src/io/{files,persistence,share,request}.ts` | Imports, downloads, clipboard, settings/doc persistence, bounded URL fragment transport and explicit browser-only HTTPS request path. |
-| `src/tools/{query,query.worker,diagram,embed,local-mock}.ts` | Query protocols and engines, graph/snapshot, embed generator, local/mock export. Other compute can share a separate worker if the main-thread budget requires it. |
-| `tests/unit/`, `tests/e2e/`, `tests/fixtures/`, `playwright.config.ts` | Synthetic data, unit/negative tests, production-dist browser suite, reproducible measurements. |
+| `src/views/structured.tsx`, `src/views/text.tsx` | Distinct React views over one document model; lazy import CodeMirror 6 and heavy renderers when appropriate. |
+| `src/json/syntax.ts`, `src/json/format.ts`, `src/json/tools.ts`, `src/tools/schema.ts` | AST/lexeme preservation, validation and deterministic transformations; pure operations available for unit tests. |
+| `src/io/files.ts`, `src/io/persistence.ts`, `src/io/share.ts` | Imports, downloads, clipboard, settings/doc persistence, bounded URL fragment transport and explicit browser-only HTTPS request path. |
+| `src/tools/protocol.ts`, `src/tools/query.ts`, `src/tools/query.worker.ts`, `src/tools/diagram.ts`, `src/ui/panels.tsx` | Query protocols and engines, graph/snapshot, embed generator, local/mock export. Other compute can share a separate worker if the main-thread budget requires it. |
+| `tests/unit/`, `tests/e2e/`, `tests/static-server.mjs`, `playwright.config.ts` | Synthetic data, unit/negative tests, production-dist browser suite, reproducible measurements. |
 | `README.md`, `.wiki/`, this scope | Usage, observed limitations, design decisions and current verification. Keep generated evidence out of source. |
 
 Refine file names only where ownership stays clear; record a mapping in the execution log if changed. Use React for the shell, views and overlays, plain CSS for styling, CodeMirror 6 for the editor, and focused libraries for other jobs. Keep browser entrypoints static; routing middleware, a general UI suite, an external state library and server rendering are not defaults.
@@ -115,11 +115,11 @@ Every row below is required unless labeled out of scope; verify both normal and 
 
 ## Execution sequence
 
-- [ ] **E1 — Foundation and test harness.** Scaffold the two React/Vite/TypeScript entrypoints, project metadata/lockfile, unit/browser runners, typed state, test fixture, reproducible build and output hygiene. Pin dependencies; add a production-dist loopback test server. Gate: install, typecheck and build; test config cannot accidentally hit the reference site.
-- [ ] **E2 — Document correctness and shell.** Land parser/format/import/clipboard/persistence correctness tests before wiring UI. Implement responsive shell, explicit locale/theme/fonts, four views, tab lifecycle, safe transaction and Undo; demonstrate F01–F06 plus layout on both sizes.
-- [ ] **E3 — Tool panels.** Implement real transforms/diff/schema/query and local sharing/embedding/diagram/mock. Each panel comes with tests for the primary path plus its security/resource boundary; finish F07–F13. Capture baseline-vs-candidate changes without persisting reference assets in Git.
-- [ ] **E4 — Resource, privacy and accessibility gates.** Exercise network isolation, locked storage, size/depth/query boundaries and error recovery. Produce browser and resource evidence; satisfy F14. No dormant aliases/buttons. Any deviation must be explicit and reviewed.
-- [ ] **E5 — Documentation and audit handoff.** Update README run instructions and wiki only where durable decisions changed. Record commands/results, bundle size, screenshot paths, exact candidate SHA when committed, unresolved differences and limitations. Leave scope active and ask Codex to audit independently. No implementation commit is required for this planning handoff; later delivery follows the user's authorization.
+- [x] **E1 — Foundation and test harness.** Scaffold the two React/Vite/TypeScript entrypoints, project metadata/lockfile, unit/browser runners, typed state, test fixture, reproducible build and output hygiene. Pin dependencies; add a production-dist loopback test server. Gate: install, typecheck and build; test config cannot accidentally hit the reference site.
+- [x] **E2 — Document correctness and shell.** Land parser/format/import/clipboard/persistence correctness tests before wiring UI. Implement responsive shell, explicit locale/theme/fonts, four views, tab lifecycle, safe transaction and Undo; demonstrate F01–F06 plus layout on both sizes.
+- [x] **E3 — Tool panels.** Implement real transforms/diff/schema/query and local sharing/embedding/diagram/mock. Each panel comes with tests for the primary path plus its security/resource boundary; finish F07–F13. Capture baseline-vs-candidate changes without persisting reference assets in Git.
+- [x] **E4 — Resource, privacy and accessibility gates.** Exercise network isolation, locked storage, size/depth/query boundaries and error recovery. Produce browser and resource evidence; satisfy F14. No dormant aliases/buttons. Any deviation must be explicit and reviewed.
+- [ ] **E5 — Documentation and audit handoff.** Update README run instructions and wiki only where durable decisions changed. Record commands/results, bundle size, screenshot paths, exact candidate SHA when committed, unresolved differences and limitations. Leave scope active and return the remote candidate SHA for the owner’s independent audit.
 
 ## Verification surface
 
@@ -152,3 +152,28 @@ No infrastructure is changed by this scope. For uncommitted work preserve unrela
 - 2026-12-05 — Created documentation-only baseline on Spica. Read the public website in real Chromium; verified desktop and mobile empty layout, populated view modes, core menus/tool panels and cloud boundary labels. No product code, package installation, app build, or candidate acceptance test performed.
 - 2026-12-05 — User selected React + Vite + TypeScript for familiarity with Astrolabe. Updated the implementation contract, React/CodeMirror ownership, and startup accounting; no product code or deployment authorized by this adjustment.
 - Implementation owner: append dated entries for E1–E5, exact commands/results and failure follow-up. Audit owner: append independent findings, then revisit status/closeout only after agreed gates pass.
+
+### 2026-12-05 implementation verification
+
+The handoff baseline was cf6f893, with the implementation isolated on feat/static-workbench. The application and reader build to static files; the two loopback HTTP servers and Vite development server are verification fixtures only. The owner’s independent audit remains open.
+
+| Requirement | Reproduce / inspect | Expected and observed evidence | Result |
+| --- | --- | --- | --- |
+| F01 | Workbench browser tab lifecycle test | Independent edits, rename, dirty-close confirmation, and empty replacement for the last tab. | Pass |
+| F02 | Import browser tests and core UTF-8 tests | Paste, keyboard editing, chooser/drop and sample work. BOM accepted; invalid input, binary, oversized and blocked/redirected HTTPS retain source. Single explicit credential-free fetch verified by interception. | Pass |
+| F03 | Local-file browser tests | Save, save-as, reopen, rename, delete and exact valid/raw downloads. Reload restores saved files but not drafts. Storage denial leaves current content intact. | Pass |
+| F04 | Clipboard and lexical browser tests, core formatter tests | Compact and escaped text retain duplicates and unsafe lexemes. Denied clipboard displays selectable text; clear confirms and can be undone. | Pass |
+| F05 | Tree browser and core patch tests | Key/array add, rename, replace, remove and undo; stable duplicate identity, RFC 6901 path escapes, source line numbers, collapse and expansion. | Pass |
+| F06 | Four-mode browser tests and desktop captures | CodeMirror edit/diagnostics; selection-linked Column and drill-down Table including heterogeneous/primitive roots. Mode switching preserves source and exact download bytes. | Pass |
+| F07 | Format/schema browser and core tests | Strict formatting preserves lexemes; export-only quoting controls; draft-07 local references pass; malformed/external refs fail without fetching. | Pass |
+| F08 | Diff browser/core tests and desktop diff capture | Pointer change and value positions; order-insensitive objects, ordered arrays, and explicit duplicate/invalid-target rejection. No source modification. | Pass |
+| F09 | Format-selector browser test and eight unit golden cases | JS Object, JSON5, Schema, Query String, TypeScript, Postman Bulk, XML and YAML; tests cover malformed/empty/inapplicable data and escaped output. | Pass |
+| F10 | Engine, worker and race browser tests | JS, JMESPath, JSONPath and jq return [42, 9] under production CSP; no host fetch/storage/window, script filters blocked, invalid/oversized queries denied, watchdog/cancel effective, and stale revisions dropped. | Pass |
+| F11 | Subpath, link and cross-origin browser test | Unicode/source round trip, malformed link recovery and real generated sandboxed iframe loaded from a separate loopback origin; theme/language/view applied, parent unable to read frame document, payload stays in fragment. | Pass |
+| F12 | Diagram browser and unit tests | Bounded graph preview, fit/zoom and sanitized SVG, valid PNG download; clipboard image support has a PNG fallback. | Pass |
+| F13 | Mock/settings browser tests | Local GET/POST fixtures return 200/201, with no public URL or request. Theme, font and simplified-Chinese settings persist; dark text contrast verified. | Pass |
+| F14 | Viewport, accessibility and screenshots browser test | 1440×900 desktop; 768, 540, 390 and 320 widths. Desktop chrome 46/48/34 px; no page-level horizontal scroll, mobile overflow reachable, modal Escape and focus restoration verified. | Pass |
+
+**Visual review.** Public reference: https://www.jsont.run/. The live desktop reference was opened in Chromium and populated with the same synthetic values; live Tree and the right-side Query dock were compared. For the other reference modes and the original 390×844 clipping, use the earlier Chromium observations in the wiki. Candidate: http://127.0.0.1:4178/. I reviewed the desktop Tree/Query and mobile menu/modal captures after aligning toolbar grouping, moving Tree edit controls beside the path, and docking Query on wide screens. The independent mark/colors, original-source line numbers, bordered mobile tool menu, and local mock/identity boundaries are intentional differences. Candidate screenshots and JSON test reports are generated locally under output; they are ignored and were not committed or uploaded. The browser suite reproduces desktop empty/tree/text/column/table/query/settings/diff/invalid and mobile empty/tree/overflow/modal states.
+
+**Implementation boundaries.** Document operations live in src/json, storage/network/share in src/io, isolated query/schema engines in src/tools, and React render/interaction in src/ui and src/views. The reader has a separate entry point and does not mount the editor shell. JSONPath script filters and external schema IDs/references are disabled; CodeMirror in-editor history lasts for the mounted editor, while destructive workbench changes have per-tab Undo. No cloud service, login, telemetry, reference asset/runtime dependency, deployment, or Seoul change was made. Firefox, WebKit and physical mobile hardware were not exercised; the touch-sized layouts were tested in Chromium. No independent owner approval is claimed.

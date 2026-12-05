@@ -1,11 +1,34 @@
 # JSONT Workbench
 
-Planning and implementation handoff for a self-hosted, browser-only JSON workbench inspired by the public JSONT interface. This is an independent implementation, not the original service.
+An independent, browser-only JSON workbench inspired by the public JSONT interface. It uses React, Vite, strict TypeScript, and CodeMirror 6. Node is needed only to develop, build, or test; the serving host only needs the built files.
 
-**Stack:** React + Vite + strict TypeScript, with CodeMirror 6 loaded on demand. The production build is static; no Node process or database is needed to serve it.
+## Run and review
 
-- [Implementation scope](.scopes/jsont-static-workbench/jsont-static-workbench-contract.md): requirements, work sequence, acceptance tests, and review gates.
-- [Project wiki](.wiki/index.md): reference observations and architecture decision.
-- [Origin](https://github.com/furedericca-lab/jsont): source and planning documents only; pushing does not deploy to Seoul.
+Use Node 22.12+ on the Node 22 line, or a supported Node 24+ version.
 
-**Status:** implementation has not started. No application, build output, server configuration, or deployment is present in this handoff.
+~~~sh
+npm ci
+npm run dev             # local development, 127.0.0.1
+npm run typecheck
+npm run test:unit
+npm run build
+npx playwright install chromium --only-shell
+npm run test:e2e        # serves dist/ on loopback; does not open the reference site
+git diff --check
+~~~
+
+Use CHROMIUM_PATH=/path/to/chromium if using a separately installed compatible browser. For a manual check against production assets, run node tests/static-server.mjs and open http://127.0.0.1:4178/. Production output has separate workbench and embed entrypoints and also supports ordinary static subpaths (with a trailing slash). Use HTTPS for normal hosted clipboard and secure-context features. Do not use file:// to serve modules.
+
+The test server illustrates an appropriate Content Security Policy. Keep same-origin scripts and workers, permit **wasm-unsafe-eval** for QuickJS and jq, and do not grant host JavaScript unsafe-eval. CodeMirror/style attributes require inline style support. Use same-origin connect only if HTTPS import is deliberately disabled at the serving layer; otherwise allow HTTPS connect for that explicit user action. The workbench does not require outbound connections on startup, for editing, or for any local tool. Enable normal static MIME types, including application/wasm.
+
+## Behavior and boundaries
+
+- The source text belongs to each tab. Tree, CodeMirror, Column, and Table read it; destructive tree operations are transactions with Undo. Formatting and valid JSON download retain duplicate members, key order, and number lexemes. Do not use a parsed JavaScript object as the document of record. CodeMirror edits use its text history while mounted; the workbench's per-tab Undo covers tree operations, programmatic paste, format, and clear. Syntax line numbers follow the original source, so multiple tree rows can point to a single compact source line.
+- Saved files are explicit browser-local IndexedDB snapshots. Settings are browser-local. Draft tabs are not restored on reload. Invalid text remains editable and can be exported separately as raw text. In Tree/Table, very long cell text is abbreviated, but Text and downloads retain it.
+- JSON Schema accepts draft-07 with local fragment references; schema $id and cross-resource resolution are excluded. Invalid schema and invalid JSON are distinct. The draft-07 meta-schema is vendored verbatim from Ajv 8.17.1 under the accompanying MIT notice; Ajv's code generator is not used.
+- JSONPath uses JSONPath Plus selectors with script/filter evaluation disabled. JMESPath uses the JMESPath engine, and JQ Cmd uses jq WASM. JS Function accepts a JavaScript expression involving data, or a function receiving data, in an isolated QuickJS WASM context. Results are separate until explicitly opened as a new tab. Tools that require ordinary JavaScript values reject duplicates and unsupported numeric values rather than silently coercing them. Tree display, strict formatting, and JSON export remain lossless.
+- Share links carry a base64url UTF-8 fragment. Anyone with the link can read it, it may survive in history, and it cannot expire or be revoked. Use file export for larger data. Generated iframes are intended for a **different-origin** embedding page: allow-scripts and allow-same-origin are both necessary to run same-origin static modules inside the reader; these flags are not isolation on a same-origin parent.
+- Local Mock produces reproducible GET/POST response fixtures without creating a public endpoint. There is no login, cloud history/sync, telemetry, server URL proxy, or runtime dependency on the reference site.
+- Limits: 5 MiB UTF-8 import, 128 JSON nesting levels, 6,000-character share fragment, 160 diagram nodes, 2 seconds per tool worker, and bounded query output (1 MiB and 10,000 values). HTTPS import requires origin confirmation and CORS; credentials and redirects are disabled. Third-party selector dialects and browser permission policies remain different from the reference.
+
+See the [Scope and review evidence](.scopes/jsont-static-workbench/jsont-static-workbench-contract.md) and [project wiki](.wiki/index.md). This branch is an implementation candidate, not a deployment.
