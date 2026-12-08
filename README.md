@@ -23,6 +23,26 @@ The test server illustrates an appropriate Content Security Policy. Keep same-or
 
 The build adds smaller Brotli variants under `dist/__jsont_brotli/` at quality 11 with the maximum standard window. These files retain the original relative paths and extensions for MIME detection, but contain encoded bytes. When serving negotiated variants, keep that directory internal, serve a variant only to clients that accept Brotli, and send `Content-Encoding: br` and `Vary: Accept-Encoding`. Keep the original files for gzip or identity fallback. The variants are independent of the browser's share-link format.
 
+## Publish a static release
+
+Run the Python publisher from the operator machine (Python 3.12+, Git, Node/npm, curl with Brotli support, and the configured `ok-skill spica-remote` SSH/SFTP target). The serving host needs only Python 3.11+ for publication and its existing static web server. The publisher does not use PowerShell or reload Nginx.
+
+~~~sh
+python3 scripts/deploy_seoul.py preflight
+python3 scripts/deploy_seoul.py build --commit <full-sha> --output /tmp/jsont.zip
+python3 scripts/deploy_seoul.py deploy --commit <full-sha> --apply
+python3 scripts/deploy_seoul.py status --tx <transaction-id>
+python3 scripts/deploy_seoul.py rollback --tx <transaction-id> --apply
+~~~
+
+`preflight` is read-only. `build` packages locally; `deploy` builds the selected commit from a fresh Git archive using `npm ci`, so uncommitted edits are not published. The bundle includes Brotli and the third-party license notices. An explicit deployment validates the archive checksum and every file before it writes to the site. It adds fingerprinted assets first, then atomically replaces each changed entrypoint or notice. It verifies the homepage and embed over public HTTPS and, on Seoul, verifies Brotli preference, gzip fallback, and the inaccessible internal variants path. A failed public check triggers rollback. Use the transaction and commit to identify the deployment, not the static folder's historical name.
+
+For a Linux destination, use the same command with a saved `--target`, platform paths for `--site-root` and `--transactions`, `--remote-python python3`, and the site's HTTPS `--url`. Add `--nginx-conf` to require the configured static root and `--expect-compression` to require the same Brotli/gzip policy. The roots must already exist on the same filesystem and must not overlap. The web root must already serve both entrypoints. Use dedicated private transaction storage outside the web root. Pass the same target options for status and rollback.
+
+Record the transaction ID. If an SSH write times out or its outcome is unknown, inspect `status` before retrying. If the transaction lock remains, verify no publisher is still running before removing the stale lock and using the rollback command. Keep old fingerprinted assets for clients with cached entrypoints; this tool does not prune them.
+
+Publisher regression tests: `python3 -B -m unittest discover -s tests/deploy -v`.
+
 ## Behavior and boundaries
 
 - The source text belongs to each tab. Tree, CodeMirror, Column, and Table read it; destructive tree operations are transactions with Undo. Formatting and valid JSON download retain duplicate members, key order, and number lexemes. Do not use a parsed JavaScript object as the document of record. CodeMirror edits use its text history while mounted; the workbench's per-tab Undo covers tree operations, programmatic paste, format, and clear. Syntax line numbers follow the original source, so multiple tree rows can point to a single compact source line.
@@ -33,4 +53,4 @@ The build adds smaller Brotli variants under `dist/__jsont_brotli/` at quality 1
 - Local Mock produces reproducible GET/POST response fixtures without creating a public endpoint. There is no login, cloud history/sync, telemetry, server URL proxy, or runtime dependency on the reference site.
 - Limits: 5 MiB UTF-8 import, 128 JSON nesting levels, 8,000-character share fragment and 128 KiB of UTF-8 before compression / after decompression, 160 diagram nodes, 2 seconds per tool worker, and bounded query output (1 MiB and 10,000 values). HTTPS import requires origin confirmation and CORS; credentials and redirects are disabled. Third-party selector dialects and browser permission policies remain different from the reference.
 
-See the [Scope and review evidence](.scopes/jsont-static-workbench/jsont-static-workbench-contract.md) and [project wiki](.wiki/index.md). This branch is an implementation candidate, not a deployment.
+See the [workbench scope](.scopes/jsont-static-workbench/jsont-static-workbench-contract.md), [publication scope](.scopes/jsont-static-publication/jsont-static-publication-contract.md), and [project wiki](.wiki/index.md).

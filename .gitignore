@@ -6,3 +6,4 @@
 /output/
 /.wiki/.index/
 /.env*
+__pycache__/
