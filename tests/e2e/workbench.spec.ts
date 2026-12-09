@@ -188,6 +188,7 @@ test('F03: IndexedDB saves and renames; transient drafts do not survive and raw 
 }) => {
   await sample(p)
   await save(p, 'Stored')
+  await expect(p.locator('.footer-status')).toHaveText('Valid JSON')
   await more(p, 'Save as')
   await dialog(p).getByLabel('File name').fill('Second')
   await button(dialog(p), 'Confirm').click()
@@ -264,6 +265,41 @@ test('F03/F04: denied storage and clipboard keep source and show useful fallback
   await expect(code(p)).toHaveText('')
   await more(p, 'Undo')
   await expect(code(p)).toHaveText('{"n":9007199254740993,"x":1,"x":2}')
+})
+test('F06: double-click selection remains visible above the active line in both themes', async ({
+  page: p,
+}) => {
+  await visit(p)
+  await fill(p, '{\n  "repeatedWord": 1,\n  "other": "repeatedWord"\n}')
+  for (const [theme, selectionColor, matchColor] of [
+    ['light', 'rgb(192, 217, 255)', 'rgb(224, 244, 231)'],
+    ['dark', 'rgb(49, 83, 117)', 'rgb(41, 67, 57)'],
+  ]) {
+    await button(p, 'Settings').click()
+    await dialog(p).getByLabel('Theme').selectOption(theme)
+    await close(p)
+    await code(p).getByText('"repeatedWord"', { exact: true }).first().dblclick()
+    await expect
+      .poll(() => p.evaluate(() => window.getSelection()?.toString()))
+      .toBe('repeatedWord')
+    await expect(p.locator('.cm-selectionBackground')).toHaveCSS(
+      'background-color',
+      selectionColor,
+    )
+    await expect(p.locator('.cm-selectionMatch')).toHaveCSS(
+      'background-color',
+      matchColor,
+    )
+    const activeLineAlpha = await p
+      .locator('.cm-line.cm-activeLine')
+      .evaluate((line) => {
+        const ctx = document.createElement('canvas').getContext('2d')!
+        ctx.fillStyle = getComputedStyle(line).backgroundColor
+        ctx.fillRect(0, 0, 1, 1)
+        return ctx.getImageData(0, 0, 1, 1).data[3]
+      })
+    expect(activeLineAlpha).toBeLessThan(128)
+  }
 })
 test('F05/F06: edit duplicate nodes, tree transactions, pointer navigation, table and primitive root', async ({
   page: p,
@@ -596,6 +632,9 @@ test('F12/F13: diagram SVG and PNG are safe; mock stays local and settings persi
   await dialog(p).getByLabel('Theme').selectOption('dark')
   await dialog(p).getByLabel('Font size').selectOption('18')
   await dialog(p).getByLabel('Language').selectOption('zh')
+  await expect(dialog(p)).toHaveAccessibleName('设置')
+  await expect(dialog(p).getByLabel('主题')).toHaveValue('dark')
+  await expect(p.locator('.footer-status')).toHaveText('有效 JSON')
   await close(p)
   await p.reload()
   await expect(p.locator('html')).toHaveAttribute('data-theme', 'dark')
@@ -627,6 +666,58 @@ test('F12/F13: diagram SVG and PNG are safe; mock stays local and settings persi
       )
     }),
   ).toBeGreaterThan(4.5)
+})
+test('F11/F13: Chinese share warning is concise and settings storage errors are localized', async ({
+  page: p,
+}) => {
+  await p.addInitScript(() => {
+    const setItem = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'jsont.preferences.v1') throw new Error('storage denied')
+      return setItem.call(this, key, value)
+    }
+  })
+  await sample(p)
+  await button(p, 'Settings').click()
+  await dialog(p).getByLabel('Language').selectOption('zh')
+  await expect(p.locator('.footer-status')).toHaveText(
+    '无法保存设置：浏览器存储已禁用或空间不足。',
+  )
+  await close(p)
+  await button(p, '更多工具').click()
+  await button(dialog(p), '分享').click()
+  await expect(dialog(p).locator('.notice')).toHaveText(
+    '任何获取链接的人均可阅读JSON；分享后不会到期且无法撤销。',
+  )
+})
+test('F14: footer status stays aligned for empty, valid and invalid documents', async ({
+  page: p,
+}) => {
+  const footer = p.locator('.statusbar')
+  const status = footer.getByRole('status')
+  const dot = status.locator('span').first()
+  const checkStatus = async (label: string, color: string) => {
+    await expect(status).toHaveText(label)
+    await expect(status).toHaveAttribute('title', label)
+    await expect(dot).toHaveCSS('background-color', color)
+    const [row, text, icon] = await Promise.all(
+      [footer, status, dot].map((element) => element.boundingBox()),
+    )
+    expect(icon).toMatchObject({ width: 6, height: 6 })
+    expect(text!.height).toBeLessThanOrEqual(16)
+    expect(
+      Math.abs(icon!.y + icon!.height / 2 - (row!.y + row!.height / 2)),
+    ).toBeLessThanOrEqual(1)
+  }
+  for (const width of [1440, 320]) {
+    await p.setViewportSize({ width, height: 844 })
+    await visit(p)
+    await checkStatus('No document', 'rgb(82, 99, 117)')
+    await button(p, 'Open sample').click()
+    await checkStatus('Valid JSON', 'rgb(32, 114, 72)')
+    await fill(p, '{"invalid":}')
+    await checkStatus('Invalid JSON', 'rgb(163, 34, 50)')
+  }
 })
 test('F14: breakpoint geometry, focus restoration, mobile reachability and screenshots', async ({
   page: p,

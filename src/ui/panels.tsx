@@ -580,8 +580,8 @@ export default function ToolPanel(p: Props) {
         <p className="notice">
           {tr(
             t,
-            'Anyone with the link can read this JSON. It may stay in browser or chat history. The link cannot expire or be revoked.',
-            '任何获得链接的人均可阅读 JSON。浏览器或聊天可能保留链接；链接不会到期且无法撤销。',
+            'Anyone with the link can read the JSON. The link never expires and cannot be revoked.',
+            '任何获取链接的人均可阅读JSON；分享后不会到期且无法撤销。',
           )}
         </p>
         {name === 'Embed' && (

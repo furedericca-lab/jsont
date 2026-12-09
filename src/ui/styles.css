@@ -28,6 +28,8 @@
   --string: #176347;
   --number: #7738ac;
   --literal: #a23d20;
+  --editor-selection: #c0d9ff;
+  --editor-match: #e0f4e7;
   --shadow: 0 16px 58px #1d344b30;
   --doc-font: 14px;
   background: var(--canvas);
@@ -54,6 +56,8 @@
   --string: #99e2bc;
   --number: #ddb0ff;
   --literal: #ffbc9e;
+  --editor-selection: #315375;
+  --editor-match: #294339;
   --shadow: 0 16px 60px #0008;
   color-scheme: dark;
 }
@@ -310,27 +314,30 @@ button.outline {
 .size {
   font-size: 11px;
   color: var(--muted);
+}
+.footer-status-text,
+.size {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .footer-status {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 5px;
   min-width: 0;
 }
-.indicator {
-  display: inline-block;
+.status-indicator {
+  flex: none;
   background: var(--muted);
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  vertical-align: middle;
-  margin-right: 5px;
 }
-.indicator.valid {
+.status-indicator[data-state='valid'] {
   background: var(--positive);
 }
-.indicator.invalid {
+.status-indicator[data-state='invalid'] {
   background: var(--red);
 }
 .empty {

@@ -7,7 +7,6 @@ const zh: Record<string, string> = {
   'Paste JSON': '粘贴 JSON',
   Method: '方法',
   View: '视图',
-  'Saved locally.': '已保存到本地。',
   '2 spaces': '2 个空格',
   '4 spaces': '4 个空格',
   Tabs: '制表符',
@@ -122,7 +121,9 @@ const zh: Record<string, string> = {
   'Clear the current document?': '清空当前文档？',
   'Select node': '选择节点',
   'Copy link': '复制链接',
-  'Setting saved.': '设置已保存。',
+  'Preferences could not be saved. Storage is disabled or full.':
+    '无法保存设置：浏览器存储已禁用或空间不足。',
+  'The operation failed.': '操作失败。',
   'Copied.': '已复制。',
   'Loading…': '载入中…',
   'Use sample data': '使用示例数据',

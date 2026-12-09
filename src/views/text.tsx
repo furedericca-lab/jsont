@@ -29,8 +29,13 @@ const colors = (dark: boolean) =>
         color: 'var(--muted)',
         borderRight: '1px solid var(--border)',
       },
-      '.cm-activeLine': { background: 'var(--hover)' },
+      '.cm-activeLine': {
+        background: 'color-mix(in srgb, var(--hover) 40%, transparent)',
+      },
       '.cm-activeLineGutter': { background: 'var(--hover)' },
+      '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground':
+        { background: 'var(--editor-selection)' },
+      '.cm-selectionMatch': { background: 'var(--editor-match)' },
       '.cm-content': { caretColor: 'var(--ink)' },
       '.cm-cursor': { borderLeftColor: 'var(--ink)' },
     },

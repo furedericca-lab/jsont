@@ -253,7 +253,7 @@ export function Shell() {
     setSavedIds((prev) => ({ ...prev, [doc.id]: id }))
     patch({ title: clean, lastSavedRevision: doc.revision })
     close()
-    setNotice(t('Saved locally.'))
+    setNotice('')
   }
   const save = (as = false) => {
     if (!as && savedIds[doc.id]) asyncDo(() => saveAt(doc.title, true))
@@ -313,9 +313,13 @@ export function Shell() {
     setPrefs(v)
     try {
       writePrefs(v)
-      setNotice(t('Setting saved.'))
+      setNotice('')
     } catch (e) {
-      showError(e)
+      setNotice(
+        translator(v.lang)(
+          e instanceof Error ? e.message : 'The operation failed.',
+        ),
+      )
     }
   }
   const renameDoc = (d: Doc) =>
@@ -1040,8 +1044,12 @@ export function Shell() {
         {toolButton('Local files')}
         {toolButton('Query')}
         <span className="footer-status" title={notice || status} role="status">
-          <span className={'indicator ' + (parsed?.kind ?? 'empty')} />
-          {notice || status}
+          <span
+            className="status-indicator"
+            data-state={parsed?.kind}
+            aria-hidden="true"
+          />
+          <span className="footer-status-text">{notice || status}</span>
         </span>
         <span className="size">
           {doc.source
