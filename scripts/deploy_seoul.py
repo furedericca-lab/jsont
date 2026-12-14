@@ -17,7 +17,7 @@ from static_publish import BR, ENTRIES, TX, bundle, digest, require
 
 
 REPO = Path(__file__).resolve().parent.parent
-SEOUL = "https://seoul.momoe.org"
+SEOUL = "https://jsont.mofahub.com"
 TARGET_ROOT = "C:/ProgramData/SeoulJsonT/releases/702189a5ef395c09463f5a37371f3fd023341082"
 STORAGE = "C:/ProgramData/SeoulDoH/rollback"
 CONF = "C:/ProgramData/SeoulDoH/nginx.conf"
@@ -120,7 +120,7 @@ def public_curl(a):
     ip = a.resolve_ip
     if not ip and a.url == SEOUL:
         data = sp.check_output(
-            ["curl", "-fsS", "--max-time", "8", "https://dns.google/resolve?name=seoul.momoe.org&type=AAAA"],
+            ["curl", "-fsS", "--max-time", "8", "https://dns.google/resolve?name=jsont.mofahub.com&type=AAAA"],
             text=True,
         )
         ip = next((r["data"] for r in json.loads(data).get("Answer", []) if r["type"] == 28), None)
