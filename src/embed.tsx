@@ -1,17 +1,16 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { views, type View } from './app/state'
 import { Tree, Table, selectedEntry } from './views/structured'
 import { parse } from './json/syntax'
-import { unfragment } from './io/share'
+import { isTextFragment, unfragment } from './io/share'
 import { copy, download } from './io/files'
 import { translator } from './ui/i18n'
 import { Mark } from './ui/icons'
 import './ui/styles.css'
 const Editor = lazy(() => import('./views/text'))
-function Reader() {
+function Reader({ hash }: { hash: string }) {
   const settings = new URLSearchParams(location.search),
-    lang = settings.get('lang') === 'zh' ? 'zh' : 'en',
     dark = settings.get('theme') === 'dark',
     p = settings.get('view')
   const [view, setView] = useState<View>(
@@ -23,11 +22,11 @@ function Reader() {
   const [{ source, error, loading }, setDocument] = useState({
     source: '',
     error: '',
-    loading: !!location.hash,
+    loading: !!hash,
   })
   useEffect(() => {
     const controller = new AbortController()
-    void unfragment(location.hash, controller.signal)
+    void unfragment(hash, controller.signal)
       .then((text) => {
         if (!controller.signal.aborted)
           setDocument({ source: text, error: '', loading: false })
@@ -37,13 +36,16 @@ function Reader() {
           setDocument({ source: '', error: e.message, loading: false })
       })
     return () => controller.abort()
-  }, [])
-  const t = translator(lang),
-    parsed = parse(source)
-  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
+  }, [hash])
+  const t = translator()
+  const plainText = !!source && isTextFragment(hash)
+  const parsed = useMemo(
+    () => (source && !plainText ? parse(source) : undefined),
+    [source, plainText],
+  )
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   const props =
-    parsed.kind === 'valid'
+    parsed?.kind === 'valid'
       ? {
           root: parsed.root,
           source,
@@ -52,13 +54,14 @@ function Reader() {
           select: (e: { id: string }) => setSel(e.id),
         }
       : undefined
-  const editor = props && (
+  const editor = (
     <Suspense fallback={<p>{t('Loading…')}</p>}>
       <Editor
         source={source}
         dark={dark}
+        plainText={plainText}
         offset={
-          view === 'column'
+          props && view === 'column'
             ? selectedEntry(props.root, sel).node.offset
             : undefined
         }
@@ -69,31 +72,35 @@ function Reader() {
     <article className="reader">
       <header className="topbar">
         <div className="brand">
-          <Mark /> JSONT
+          <Mark /> <span>JSONT</span>
         </div>
         <span className="spacer" />
-        <label className="row">
-          {t('View')}
-          <select
-            value={view}
-            onChange={(e) => setView(e.target.value as View)}
-          >
-            {views.map((v) => (
-              <option key={v} value={v}>
-                {t(
-                  {
-                    tree: 'Tree',
-                    text: 'Text',
-                    column: 'Column',
-                    table: 'Table',
-                  }[v],
-                )}
-              </option>
-            ))}
-          </select>
-        </label>
+        {plainText ? (
+          <span className="muted">纯文本</span>
+        ) : props ? (
+          <label className="row">
+            {t('View')}
+            <select
+              value={view}
+              onChange={(e) => setView(e.target.value as View)}
+            >
+              {views.map((v) => (
+                <option key={v} value={v}>
+                  {t(
+                    {
+                      tree: 'Tree',
+                      text: 'Text',
+                      column: 'Column',
+                      table: 'Table',
+                    }[v],
+                  )}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <button
-          disabled={!props}
+          disabled={!source}
           onClick={() =>
             void copy(source).then((ok) => {
               setStatus(ok ? t('Copied.') : t('Clipboard unavailable'))
@@ -104,8 +111,12 @@ function Reader() {
           {t('Copy')}
         </button>
         <button
-          disabled={!props}
-          onClick={() => download(source, 'embedded.json', 'application/json')}
+          disabled={!source}
+          onClick={() =>
+            plainText
+              ? download(source, '分享文本.txt')
+              : download(source, '分享文档.json', 'application/json')
+          }
         >
           {t('Download')}
         </button>
@@ -115,8 +126,12 @@ function Reader() {
           <p className="problem" role="alert">
             {error}
           </p>
+        ) : plainText ? (
+          editor
         ) : !props ? (
-          <p className="panel-pad">{t(loading ? 'Loading…' : 'No document')}</p>
+          <p className="panel-pad">
+            {loading ? t('Loading…') : '链接中没有分享内容。'}
+          </p>
         ) : view === 'tree' ? (
           <Tree {...props} />
         ) : view === 'table' ? (
@@ -144,4 +159,12 @@ function Reader() {
     </article>
   )
 }
-createRoot(document.getElementById('root')!).render(<Reader />)
+// A different fragment is a new document. Drop selection, clipboard feedback
+// and any in-flight decoding together, including on browser back/forward.
+const root = createRoot(document.getElementById('root')!)
+function renderReader() {
+  const { hash } = location
+  root.render(<Reader key={hash} hash={hash} />)
+}
+window.addEventListener('hashchange', renderReader)
+renderReader()

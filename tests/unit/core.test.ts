@@ -284,12 +284,12 @@ describe('F07–F12: formatting, schema, diff, conversions and sharing', () => {
     const hash = encodeFragment(bytes)
     expect(hash.startsWith('#s=v1.')).toBe(true)
     expect(hash).toHaveLength(8000)
-    expect(decodeFragment(hash)).toEqual(bytes)
-    expect(() => encodeFragment(new Uint8Array(5996))).toThrow('too large')
+    expect(decodeFragment(hash)).toEqual({ bytes, mode: 'json' })
+    expect(() => encodeFragment(new Uint8Array(5996))).toThrow('8,000')
     for (const bad of ['#s=v2.YQ', '#s=v1._', '#s=v1.YR', hash + 'a'])
       expect(() => decodeFragment(bad)).toThrow()
     await expect(fragment('x'.repeat(SHARE_MAX_BYTES + 1))).rejects.toThrow(
-      'too large',
+      '128 KiB',
     )
   })
   it('renders SVG labels as inert text and caps nodes', () => {

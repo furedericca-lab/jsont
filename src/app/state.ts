@@ -7,6 +7,7 @@ export type Doc = {
   revision: number
   lastSavedRevision: number
   view: View
+  textHint?: boolean
   selectionPath: string
   undo: string[]
 }
@@ -14,6 +15,7 @@ export const newDoc = (
   source = '',
   title = 'Untitled',
   view: View = 'tree',
+  textHint = false,
 ): Doc => ({
   id: crypto.randomUUID(),
   title,
@@ -21,6 +23,7 @@ export const newDoc = (
   revision: 0,
   lastSavedRevision: source ? -1 : 0,
   view,
+  textHint,
   selectionPath: '$',
   undo: [],
 })

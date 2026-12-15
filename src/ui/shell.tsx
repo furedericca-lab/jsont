@@ -11,16 +11,9 @@ import {
   type ReactNode,
 } from 'react'
 import { type Doc, type View, newDoc, reduce, views } from '../app/state'
+import { inspect, type Inspection } from '../app/inspect'
 import { editTree, minify } from '../json/format'
-import {
-  parse,
-  raw,
-  requireJson,
-  utf8,
-  pointer,
-  type Entry,
-  type Parsed,
-} from '../json/syntax'
+import { raw, MAX_BYTES, utf8, pointer, type Entry } from '../json/syntax'
 import { download, importFile, httpsUrl, importUrl, copy } from '../io/files'
 import {
   deleteFile,
@@ -31,12 +24,13 @@ import {
   type Saved,
   type Prefs,
 } from '../io/persistence'
-import { unfragment } from '../io/share'
+import { isTextFragment, unfragment } from '../io/share'
 import { selectedEntry, Tree, Table } from '../views/structured'
 import { Dialog } from './dialog'
-import { Icon, Mark } from './icons'
-import { translator, tr, type T } from './i18n'
+import { Icon, Mark, EmptyIllustration } from './icons'
+import { translator } from './i18n'
 import type { PanelName } from './panels'
+const t = translator()
 const Editor = lazy(() => import('../views/text'))
 const Tools = lazy(() => import('./panels'))
 const labels: Record<View, string> = {
@@ -88,20 +82,35 @@ export function Shell() {
     [busy, setBusy] = useState(false)
   const [parseCache, setParseCache] = useState<{
     source: string
-    parsed: Parsed
-  }>(() => ({ source: initialDoc.source, parsed: parse(initialDoc.source) }))
+    textHint?: boolean
+    parsed: Inspection
+  }>(() => ({ source: initialDoc.source, parsed: inspect(initialDoc.source) }))
   const file = useRef<HTMLInputElement>(null),
     more = useRef<HTMLButtonElement>(null),
     queryButton = useRef<HTMLButtonElement>(null),
     queryClose = useRef<HTMLButtonElement>(null)
-  const doc = state.docs.find((d) => d.id === state.active)!,
-    t = useMemo(() => translator(prefs.lang), [prefs.lang])
-  const parsed =
-    doc.source.length < 30000
-      ? parse(doc.source)
-      : parseCache.source === doc.source
-        ? parseCache.parsed
-        : undefined
+  const doc = state.docs.find((d) => d.id === state.active)!
+  const parsed = useMemo(
+    () =>
+      doc.source.length < 30000
+        ? inspect(doc.source, doc.textHint)
+        : parseCache.source === doc.source &&
+            parseCache.textHint === doc.textHint
+          ? parseCache.parsed
+          : undefined,
+    [doc.source, doc.textHint, parseCache],
+  )
+  const byteLength = useMemo(() => utf8(doc.source), [doc.source])
+  const plainText = parsed?.kind === 'text'
+  const needsText = plainText || parsed?.kind === 'invalid'
+  const activeView = needsText && doc.view !== 'column' ? 'text' : doc.view
+  const diagnostic = useMemo(
+    () =>
+      parsed?.kind === 'invalid'
+        ? { ...parsed, error: t(parsed.error) }
+        : undefined,
+    [parsed],
+  )
   const root = parsed?.kind === 'valid' ? parsed.root : undefined
   const dirty = doc.revision !== doc.lastSavedRevision
   const title = (d: Doc) =>
@@ -111,16 +120,34 @@ export function Shell() {
   useEffect(() => {
     if (doc.source.length < 30000) return
     const timer = setTimeout(
-      () => setParseCache({ source: doc.source, parsed: parse(doc.source) }),
+      () =>
+        setParseCache({
+          source: doc.source,
+          textHint: doc.textHint,
+          parsed: inspect(doc.source, doc.textHint),
+        }),
       150,
     )
     return () => clearTimeout(timer)
-  }, [doc.source])
+  }, [doc.source, doc.textHint])
   useEffect(() => {
-    document.documentElement.lang = prefs.lang === 'zh' ? 'zh-CN' : 'en'
+    // Keep the editor mounted when the user turns text into valid JSON.
+    if (needsText && doc.view !== 'text' && doc.view !== 'column')
+      dispatch({ type: 'update', id: doc.id, patch: { view: 'text' } })
+  }, [doc.id, doc.view, needsText])
+  useEffect(() => {
+    setNotice('')
+    setEditMode(false)
+  }, [doc.id])
+  useEffect(() => {
+    if (notice !== t('Copied.')) return
+    const timer = setTimeout(() => setNotice(''), 2200)
+    return () => clearTimeout(timer)
+  }, [notice])
+  useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme
     document.documentElement.style.colorScheme = prefs.theme
-  }, [prefs.lang, prefs.theme])
+  }, [prefs.theme])
   useEffect(() => {
     let pending: AbortController | undefined
     function load() {
@@ -131,8 +158,18 @@ export function Shell() {
       if (!hash) return
       void unfragment(hash, controller.signal)
         .then((source) => {
-          if (!controller.signal.aborted && location.hash === hash)
-            dispatch({ type: 'add', doc: newDoc(source, 'Shared document') })
+          if (!controller.signal.aborted && location.hash === hash) {
+            const text = isTextFragment(hash)
+            dispatch({
+              type: 'add',
+              doc: newDoc(
+                source,
+                'Shared document',
+                text ? 'text' : 'tree',
+                text,
+              ),
+            })
+          }
         })
         .catch((e: Error) => {
           if (!controller.signal.aborted && location.hash === hash)
@@ -215,10 +252,29 @@ export function Shell() {
     dispatch({ type: 'source', id: doc.id, source, remember })
   }
   const select = (e: Entry) => patch({ selectionPath: e.id })
-  const add = (source = '', name = 'Untitled') => {
-    dispatch({ type: 'add', doc: newDoc(source, name) })
+  const add = (source = '', name = 'Untitled', textHint = false) => {
+    dispatch({ type: 'add', doc: newDoc(source, name, 'tree', textHint) })
     close()
   }
+  useEffect(() => {
+    const paste = (e: ClipboardEvent) => {
+      if (
+        modal ||
+        e.defaultPrevented ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest('input, textarea, [contenteditable]'))
+      )
+        return
+      const value = e.clipboardData?.getData('text/plain')
+      if (!value) return
+      e.preventDefault()
+      // Pasting away from an editor must not silently replace the open document.
+      if (doc.source) add(value)
+      else alter(value, true)
+    }
+    document.addEventListener('paste', paste)
+    return () => document.removeEventListener('paste', paste)
+  }, [doc.id, doc.source, modal])
   const showError = (err: unknown) =>
     setNotice(err instanceof Error ? err.message : 'The operation failed.')
   const tryDo = (fn: () => void) => {
@@ -235,7 +291,11 @@ export function Shell() {
     )
   const openFile = (f: File) =>
     asyncDo(async () =>
-      add(await importFile(f), f.name.replace(/\.json$/i, '')),
+      add(
+        await importFile(f),
+        f.name.replace(/\.(json|txt)$/i, ''),
+        /\.(txt|md|log|csv|tsv|yaml|yml|xml|ini|toml)$/i.test(f.name),
+      ),
     )
   const fileList = () => {
     pop({ kind: 'files' })
@@ -249,7 +309,13 @@ export function Shell() {
     const clean = name.trim()
     if (!clean) throw Error('Enter a file name.')
     const id = (overwrite ? savedIds[doc.id] : undefined) ?? crypto.randomUUID()
-    await putFile({ id, title: clean, source: doc.source, time: Date.now() })
+    await putFile({
+      id,
+      title: clean,
+      source: doc.source,
+      textHint: doc.textHint,
+      time: Date.now(),
+    })
     setSavedIds((prev) => ({ ...prev, [doc.id]: id }))
     patch({ title: clean, lastSavedRevision: doc.revision })
     close()
@@ -266,7 +332,13 @@ export function Shell() {
       })
   }
   const openStored = (f: Saved) => {
-    const d = newDoc(f.source, f.title)
+    const existing = state.docs.find((d) => savedIds[d.id] === f.id)
+    if (existing) {
+      dispatch({ type: 'open', id: existing.id })
+      close()
+      return
+    }
+    const d = newDoc(f.source, f.title, 'tree', f.textHint)
     d.lastSavedRevision = 0
     setSavedIds((x) => ({ ...x, [d.id]: f.id }))
     dispatch({ type: 'add', doc: d })
@@ -275,6 +347,7 @@ export function Shell() {
   const closeDoc = (d: Doc) => {
     const remove = () => {
       dispatch({ type: 'close', id: d.id })
+      setSavedIds(({ [d.id]: _closed, ...rest }) => rest)
       close()
     }
     if (d.revision !== d.lastSavedRevision)
@@ -291,21 +364,21 @@ export function Shell() {
       const ext = rawOnly ? '.txt' : '.json'
       download(
         doc.source,
-        doc.title.replace(/\.(json|txt)$/i, '') + ext,
+        rawOnly && /\.(md|log|csv|tsv|yaml|yml|ini|toml)$/i.test(title(doc))
+          ? title(doc)
+          : title(doc).replace(/\.(json|txt)$/i, '') + ext,
         rawOnly ? 'text/plain;charset=utf-8' : 'application/json',
       )
       close()
     }
-    if (parse(doc.source).kind === 'valid') doExport()
+    const kind = (parsed ?? inspect(doc.source, doc.textHint)).kind
+    if (kind === 'valid') doExport()
+    else if (kind === 'text') doExport(true)
     else
       pop({
         kind: 'confirm',
-        title: tr(t, 'Export raw text', '导出原始文本'),
-        body: tr(
-          t,
-          'This is not valid JSON. Download the original text as .txt?',
-          '内容不是有效 JSON。是否将原始文本下载为 .txt？',
-        ),
+        title: '导出原始文本',
+        body: '内容不是有效 JSON。是否将原始文本下载为 .txt？',
         confirm: () => doExport(true),
       })
   }
@@ -315,11 +388,7 @@ export function Shell() {
       writePrefs(v)
       setNotice('')
     } catch (e) {
-      setNotice(
-        translator(v.lang)(
-          e instanceof Error ? e.message : 'The operation failed.',
-        ),
-      )
+      setNotice(t(e instanceof Error ? e.message : 'The operation failed.'))
     }
   }
   const renameDoc = (d: Doc) =>
@@ -340,6 +409,7 @@ export function Shell() {
       body: t('Clear the current document?'),
       confirm: () => {
         alter('', true)
+        patch({ textHint: false })
         close()
       },
     })
@@ -392,13 +462,40 @@ export function Shell() {
     }
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
-  }, [doc, modal, savedIds, prefs.lang])
+  }, [doc, modal, savedIds])
+  const requiresJson = (name: string) =>
+    [
+      'Format',
+      'Diff',
+      'Convert',
+      'Query',
+      'Diagram',
+      'Copy minified',
+      'Local mock',
+    ].includes(name)
+  const disabled = (name: string) =>
+    (name === 'Undo' && !doc.undo.length) ||
+    (plainText && requiresJson(name) && !(name === 'Query' && queryOpen)) ||
+    (!doc.source &&
+      ['Copy', 'Copy minified', 'Copy escaped', 'Clear', 'Download'].includes(
+        name,
+      ))
   const toolButton = (name: string, extra = '', text = true) => (
     <button
       ref={name === 'Query' ? queryButton : undefined}
       className={'tool-button ' + extra}
       aria-label={t(name)}
-      title={t(name)}
+      title={
+        plainText && requiresJson(name)
+          ? '输入有效 JSON 后可用'
+          : name === 'Save'
+            ? '保存到本地文件（Ctrl+S）'
+            : name === 'Open file'
+              ? '打开文件（Ctrl+O）'
+              : t(name)
+      }
+      disabled={disabled(name)}
+      aria-pressed={name === 'Query' ? queryOpen : undefined}
       onClick={() => handleTool(name)}
     >
       <Icon name={name} />
@@ -411,30 +508,33 @@ export function Shell() {
     : undefined
   const currentEntry = root ? selectedEntry(root, doc.selectionPath) : undefined
   const writable = (s: string) => alter(s)
-  const diagramAndQuery = [
-    'Query',
-    'Format',
-    'Validate',
-    'Diff',
-    'Convert',
-    'Share',
-    'Embed',
-    'Diagram',
-    'Local mock',
-    'HTTPS import',
-  ]
-  const fileActions = [
-    'New tab',
-    'Open file',
-    'Save',
-    'Save as',
-    'Local files',
-    'Download',
-    'Copy',
-    'Copy minified',
-    'Copy escaped',
-    'Clear',
-    'Undo',
+  const groups = [
+    {
+      title: 'JSON 处理',
+      tools: ['Format', 'Validate', 'Diff', 'Convert', 'Query', 'Diagram'],
+    },
+    {
+      title: '复制与分享',
+      tools: ['Copy', 'Copy minified', 'Copy escaped', 'Share', 'Embed'],
+    },
+    {
+      title: '文档',
+      tools: [
+        'New tab',
+        'Open file',
+        'Local files',
+        'Save',
+        'Save as',
+        'Download',
+        'Undo',
+        'Clear',
+      ],
+    },
+    {
+      title: '高级工具与设置',
+      advanced: true,
+      tools: ['HTTPS import', 'Local mock', 'Settings', 'Help'],
+    },
   ]
   function form(e: FormEvent, fn: () => void | Promise<void>) {
     e.preventDefault()
@@ -468,6 +568,7 @@ export function Shell() {
           name={modal.name}
           doc={doc}
           docs={state.docs}
+          inspection={parsed}
           t={t}
           prefs={prefs}
           setPrefs={setPreferences}
@@ -485,16 +586,39 @@ export function Shell() {
   if (modal?.kind === 'menu') {
     heading = t('More tools')
     modalBody = (
-      <div className="menu-grid">
-        {[...fileActions, ...diagramAndQuery, 'Settings', 'Help'].map((x) => (
-          <button
-            key={x}
-            disabled={x === 'Undo' && !doc.undo.length}
-            onClick={() => handleTool(x)}
-          >
-            {t(x)}
-          </button>
-        ))}
+      <div className="menu-groups">
+        {plainText && (
+          <p className="muted">
+            当前为纯文本。输入有效 JSON 后可使用结构化工具。
+          </p>
+        )}
+        {groups.map(({ title, tools, advanced }) => {
+          const grid = (
+            <div className="menu-grid">
+              {tools.map((x) => (
+                <button
+                  key={x}
+                  disabled={disabled(x)}
+                  onClick={() => handleTool(x)}
+                >
+                  <Icon name={x} />
+                  {t(x)}
+                </button>
+              ))}
+            </div>
+          )
+          return advanced ? (
+            <details key={title}>
+              <summary>{title}</summary>
+              {grid}
+            </details>
+          ) : (
+            <section key={title} aria-label={title}>
+              <h3>{title}</h3>
+              {grid}
+            </section>
+          )
+        })}
       </div>
     )
   }
@@ -548,6 +672,9 @@ export function Shell() {
                     confirm: async (s) => {
                       if (!s.trim()) throw Error('Title cannot be empty.')
                       await putFile({ ...f, title: s.trim() })
+                      for (const d of state.docs)
+                        if (savedIds[d.id] === f.id)
+                          patch({ title: s.trim() }, d.id)
                       fileList()
                     },
                   })
@@ -560,10 +687,12 @@ export function Shell() {
                   pop({
                     kind: 'confirm',
                     title: t('Delete'),
-                    body:
-                      tr(t, 'Delete local file: ', '删除本地文件：') + f.title,
+                    body: '删除本地文件：' + f.title,
                     confirm: async () => {
                       await deleteFile(f.id)
+                      for (const d of state.docs)
+                        if (savedIds[d.id] === f.id)
+                          patch({ lastSavedRevision: -1 }, d.id)
                       setSavedIds((x) =>
                         Object.fromEntries(
                           Object.entries(x).filter(([, v]) => v !== f.id),
@@ -611,6 +740,7 @@ export function Shell() {
         <label className="field">
           {t('File name')}
           <input
+            data-initial-focus
             value={input}
             maxLength={100}
             onFocus={(e) => e.currentTarget.select()}
@@ -627,6 +757,7 @@ export function Shell() {
       <form
         onSubmit={(e) =>
           form(e, () => {
+            if (!input.length) throw Error('请先粘贴或输入内容。')
             alter(input, true)
             close()
           })
@@ -635,6 +766,7 @@ export function Shell() {
         <label className="field">
           {t('Enter JSON')}
           <textarea
+            data-initial-focus
             value={input}
             spellCheck={false}
             onChange={(e) => setInput(e.target.value)}
@@ -660,7 +792,7 @@ export function Shell() {
             .then(
               (source) => {
                 if (pendingImport.current === request)
-                  add(source, 'HTTPS import')
+                  add(source, t('HTTPS import'))
               },
               (reason: unknown) => {
                 if (pendingImport.current === request)
@@ -674,13 +806,7 @@ export function Shell() {
             })
         }}
       >
-        <p>
-          {tr(
-            t,
-            'Fetch once from this origin and open the result in a new tab? ',
-            '向此来源发出一次请求，并在新标签页打开结果？ ',
-          ) + url.origin}
-        </p>
+        <p>{'向此来源发出一次请求，并在新标签页打开结果？ ' + url.origin}</p>
         {busy && <p role="status">{t('Loading…')}</p>}
         {buttons}
       </form>
@@ -698,9 +824,10 @@ export function Shell() {
         }
       >
         <label className="field">
-          HTTPS URL
+          HTTPS 地址
           <input
             type="url"
+            data-initial-focus
             autoComplete="off"
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -708,18 +835,14 @@ export function Shell() {
           />
         </label>
         <p className="muted">
-          {tr(
-            t,
-            'The remote site must allow CORS. No credentials or custom headers are sent.',
-            '目标网站必须允许 CORS。请求不会携带凭据或自定义标头。',
-          )}
+          {'目标网站必须允许 CORS。请求不会携带凭据或自定义标头。'}
         </p>
         {buttons}
       </form>
     )
   }
   if (modal?.kind === 'edit') {
-    heading = tr(t, 'Edit JSON node', '编辑 JSON 节点')
+    heading = '编辑 JSON 节点'
     const e = modal.entry
     modalBody = (
       <form
@@ -769,20 +892,20 @@ export function Shell() {
           <label className="field">
             {t('JSON value')}
             <textarea
+              aria-label={t('JSON value')}
               spellCheck={false}
               value={input}
               onChange={(ev) => setInput(ev.target.value)}
             />
           </label>
         )}
-        {operation === 'remove' && (
-          <p className="notice">
-            {tr(
-              t,
-              'Remove the selected node? You can undo the change.',
-              '移除所选节点？可以撤销更改。',
-            )}
+        {(operation === 'value' || operation === 'add') && (
+          <p className="muted">
+            请填写 JSON 值。字符串需要双引号，例如 <code>"你好"</code>。
           </p>
+        )}
+        {operation === 'remove' && (
+          <p className="notice">{'移除所选节点？可以撤销更改。'}</p>
         )}
         {buttons}
       </form>
@@ -796,7 +919,8 @@ export function Shell() {
         source={doc.source}
         change={writable}
         offset={doc.view === 'column' ? currentEntry?.node.offset : undefined}
-        error={parsed?.kind === 'invalid' ? parsed : undefined}
+        error={diagnostic}
+        plainText={plainText}
         dark={prefs.theme === 'dark'}
       />
     </Suspense>
@@ -804,17 +928,19 @@ export function Shell() {
   const status =
     parsed?.kind === 'valid'
       ? t('Valid JSON')
-      : parsed?.kind === 'invalid'
-        ? t('Invalid JSON')
-        : parsed?.kind === 'empty'
-          ? t('No document')
-          : t('Preparing…')
+      : plainText
+        ? '纯文本'
+        : parsed?.kind === 'invalid'
+          ? t('Invalid JSON')
+          : parsed?.kind === 'empty'
+            ? t('No document')
+            : t('Preparing…')
   return (
     <div
       className="workbench"
       style={{ '--doc-font': prefs.font + 'px' } as CSSProperties}
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('Files')) {
+        if (!modal && e.dataTransfer.types.includes('Files')) {
           e.preventDefault()
           setDrag(true)
         }
@@ -829,28 +955,14 @@ export function Shell() {
       onDrop={(e) => {
         e.preventDefault()
         setDrag(false)
+        if (modal) return
         if (e.dataTransfer.files.length === 1) openFile(e.dataTransfer.files[0])
         else if (e.dataTransfer.files.length)
-          setNotice(
-            tr(t, 'Choose a single JSON file.', '请选择一个 JSON 文件。'),
-          )
-      }}
-      onPaste={(e) => {
-        if (
-          modal ||
-          (e.target instanceof HTMLElement &&
-            e.target.closest('input,textarea,[contenteditable]'))
-        )
-          return
-        const s = e.clipboardData.getData('text')
-        if (s) {
-          e.preventDefault()
-          alter(s, true)
-        }
+          setNotice('一次只能打开一个文件。')
       }}
     >
       <header className="topbar">
-        <div className="brand" title="JSONT Workbench">
+        <div className="brand" title="JSONT · JSON 与文本工具">
           <Mark />
           <span>JSONT</span>
         </div>
@@ -862,19 +974,23 @@ export function Shell() {
           onClick={() => pop({ kind: 'tabs' })}
         >
           <span>{title(doc)}</span>
-          <span aria-hidden="true">{dirty ? '•' : '▾'}</span>
+          {dirty && <span className="unsaved-dot" aria-label="未保存" />}
+          {state.docs.length > 1 && (
+            <span className="tab-count">{state.docs.length}</span>
+          )}
+          <Icon name="Chevron" width={14} height={14} />
         </button>
         {toolButton('New tab', 'add-button', false)}
         <span className="separator desktop" />
         {toolButton('Open file', 'desktop')}
         {toolButton('Save', 'desktop')}
         {toolButton('Download', 'desktop')}
-        {toolButton('Clear', 'secondary desktop-text')}
-        {toolButton('Copy', 'secondary desktop-text')}
+        <span className="separator desktop-text" />
+        {toolButton('Format', 'desktop-text')}
+        {toolButton('Copy', 'desktop-text')}
         <span className="spacer" />
-        {toolButton('Local mock', 'secondary desktop-text')}
-        {toolButton('Share', 'secondary desktop-text')}
         {toolButton('Diagram', 'secondary desktop-text')}
+        {toolButton('Share', 'primary share-button')}
         <button
           ref={more}
           className="tool-button more-button"
@@ -889,7 +1005,7 @@ export function Shell() {
           type="file"
           hidden
           ref={file}
-          accept=".json,.txt,application/json,text/plain"
+          accept=".json,.txt,.md,.log,.csv,.tsv,.yaml,.yml,.toml,.ini,.xml,application/json,text/*"
           aria-label={t('Select JSON file')}
           onChange={(e) => {
             const selected = e.currentTarget.files?.[0]
@@ -902,9 +1018,15 @@ export function Shell() {
         <nav className="rail" aria-label={t('Read JSON')}>
           {views.map((v) => (
             <button
-              className={doc.view === v ? 'current' : ''}
+              className={activeView === v ? 'current' : ''}
+              disabled={needsText && v !== 'text' && activeView !== v}
+              title={
+                needsText && v !== 'text'
+                  ? '输入有效 JSON 后可用'
+                  : t(labels[v])
+              }
               aria-label={t(labels[v])}
-              aria-pressed={doc.view === v}
+              aria-pressed={activeView === v}
               key={v}
               onClick={() => patch({ view: v })}
             >
@@ -914,55 +1036,60 @@ export function Shell() {
           ))}
         </nav>
         <main className="canvas">
-          {parsed?.kind === 'invalid' && (
+          {diagnostic && (
             <div className="diagnostic" role="alert">
-              {parsed.error}
-              <button onClick={() => patch({ view: 'text' })}>
-                {t('Text')}
-              </button>
+              {diagnostic.error}
+              {byteLength <= MAX_BYTES && (
+                <button onClick={() => patch({ textHint: true, view: 'text' })}>
+                  按纯文本编辑
+                </button>
+              )}
             </div>
           )}
           {!content ? (
             <div className="empty">
               <div className="empty-card">
-                <div className="empty-mark">
-                  <Mark size={52} />
-                </div>
+                <EmptyIllustration />
                 <h1>{t('Drop a JSON file or paste JSON')}</h1>
                 <p>
-                  {tr(
-                    t,
-                    'Explore structured data without leaving your browser.',
-                    '无需离开浏览器，即可查看和编辑结构化数据。',
-                  )}
+                  支持 JSON、日志等 UTF-8 文本<span> · 最大 5 MiB</span>
                 </p>
                 <div className="row">
                   <button
                     className="primary"
                     onClick={() => file.current?.click()}
                   >
+                    <Icon name="Open file" />
                     {t('Open JSON file')}
-                  </button>
-                  <button
-                    className="outline"
-                    onClick={() => alter(fixture, true)}
-                  >
-                    {t('Open sample')}
                   </button>
                   <button
                     className="outline"
                     onClick={() => pop({ kind: 'paste' })}
                   >
+                    <Icon name="Paste" />
                     {t('Paste JSON')}
                   </button>
                 </div>
+                <button
+                  className="sample-link"
+                  onClick={() => alter(fixture, true)}
+                >
+                  {t('Open sample')}
+                  <Icon name="Arrow" width={15} height={15} />
+                </button>
               </div>
             </div>
-          ) : doc.view === 'text' ? (
+          ) : activeView === 'text' ? (
             editor
           ) : doc.view === 'column' ? (
             <div className="column-view">
-              {props && <Tree {...props} key={doc.id + '-navigation'} nav />}
+              {props ? (
+                <Tree {...props} key={doc.id + '-navigation'} nav />
+              ) : (
+                <div className="nav-tree panel-pad muted">
+                  输入有效 JSON 后可浏览结构。
+                </div>
+              )}
               <section className="column-editor" aria-label={t('Text')}>
                 {editor}
               </section>
@@ -1024,6 +1151,7 @@ export function Shell() {
                   name="Query"
                   doc={doc}
                   docs={state.docs}
+                  inspection={parsed}
                   t={t}
                   prefs={prefs}
                   setPrefs={setPreferences}
@@ -1043,17 +1171,23 @@ export function Shell() {
       <footer className="statusbar">
         {toolButton('Local files')}
         {toolButton('Query')}
-        <span className="footer-status" title={notice || status} role="status">
+        <span
+          className="footer-status"
+          title={t(notice) || status}
+          role="status"
+        >
           <span
             className="status-indicator"
             data-state={parsed?.kind}
             aria-hidden="true"
           />
-          <span className="footer-status-text">{notice || status}</span>
+          <span className="footer-status-text">{t(notice) || status}</span>
         </span>
         <span className="size">
           {doc.source
-            ? Math.ceil((utf8(doc.source) / 1024) * 10) / 10 + ' KiB'
+            ? byteLength < 1024
+              ? byteLength + ' B'
+              : (byteLength / 1024).toFixed(1) + ' KiB'
             : ''}
         </span>
         <span className="spacer" />
@@ -1075,7 +1209,7 @@ export function Shell() {
         >
           {error && (
             <p className="problem" role="alert">
-              {error}
+              {t(error)}
             </p>
           )}
           {modalBody}

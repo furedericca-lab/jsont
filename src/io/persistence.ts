@@ -1,26 +1,30 @@
 import { boundedText } from './files'
-export type Saved = { id: string; title: string; source: string; time: number }
+export type Saved = {
+  id: string
+  title: string
+  source: string
+  time: number
+  textHint?: boolean
+}
 export type Prefs = {
-  lang: 'en' | 'zh'
   theme: 'light' | 'dark'
   font: 12 | 14 | 16 | 18
 }
 export const defaults: Prefs = {
-  lang: navigator.language.startsWith('zh') ? 'zh' : 'en',
   theme: 'light',
   font: 14,
 }
 const prefKey = 'jsont.preferences.v1'
 export function readPrefs(): Prefs {
   try {
+    // Legacy v1 language preferences have no effect; keep theme and size.
     const p = JSON.parse(localStorage.getItem(prefKey) ?? 'null')
     if (
       p &&
-      ['zh', 'en'].includes(p.lang) &&
       ['light', 'dark'].includes(p.theme) &&
       [12, 14, 16, 18].includes(p.font)
     )
-      return { lang: p.lang, theme: p.theme, font: p.font }
+      return { theme: p.theme, font: p.font }
   } catch {
     /* setting unavailable */
   }
@@ -35,7 +39,13 @@ export function writePrefs(p: Prefs) {
 }
 async function db() {
   return new Promise<IDBDatabase>((ok, fail) => {
-    const r = indexedDB.open('jsont.workspace', 1)
+    let r: IDBOpenDBRequest
+    try {
+      r = indexedDB.open('jsont.workspace', 1)
+    } catch {
+      fail(Error('Local files are unavailable.'))
+      return
+    }
     r.onupgradeneeded = () => {
       if (!r.result.objectStoreNames.contains('documents'))
         r.result.createObjectStore('documents', { keyPath: 'id' })
@@ -77,6 +87,7 @@ export async function listFiles() {
         typeof x.id === 'string' &&
         typeof x.title === 'string' &&
         typeof x.source === 'string' &&
+        (x.textHint === undefined || typeof x.textHint === 'boolean') &&
         Number.isFinite(x.time)
       )
     })

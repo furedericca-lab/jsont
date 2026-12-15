@@ -1,5 +1,25 @@
 import type { SVGProps } from 'react'
 const paths: Record<string, React.ReactNode> = {
+  Chevron: <path d="m6 9 6 6 6-6" />,
+  Arrow: <path d="M4 12h15m-6-6 6 6-6 6" />,
+  Paste: (
+    <>
+      <rect x="8" y="3" width="8" height="4" rx="1.5" />
+      <path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M8 12h8m-8 4h5" />
+    </>
+  ),
+  Format: <path d="M4 5h16M9 10h9m-9 5h6M4 20h16M3 10l2.5 2.5L3 15" />,
+  Validate: <path d="m4 12 5 5L20 6" />,
+  Diff: <path d="M3 7h17l-4-4M21 17H4l4 4M6 4v6m12 4v6" />,
+  Convert: <path d="M3 7h17l-4-4m4 4-4 4M21 17H4l4 4m-4-4 4-4" />,
+  Undo: <path d="M10 4 4 10l6 6m-6-6h10a6 6 0 0 1 6 6v4" />,
+  Embed: <path d="m7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16" />,
+  'Copy escaped': <path d="M3 10V6h4v4H3m14 0V6h4v4h-4M9 4l6 16" />,
+  'Copy minified': <path d="m4 4 6 6m-6 0h6V4m10 16-6-6m6 0h-6v6" />,
+  'HTTPS import': (
+    <path d="M10 14a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2M14 10a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2" />
+  ),
+  'Save as': <path d="M15 4H4v16h16v-8m-6-5 4-4 3 3-4 4-6 6-4 1 1-4z" />,
   Tree: (
     <>
       <path d="M6 4v15m0-11h5m-5 6h5m-5 5h5" />
@@ -140,6 +160,102 @@ export function Mark({ size = 23 }: { size?: number }) {
         strokeWidth="1.5"
         strokeLinecap="round"
       />
+    </svg>
+  )
+}
+
+// Original line art: a document, its source and its structure.
+export function EmptyIllustration() {
+  return (
+    <svg
+      className="empty-art"
+      viewBox="0 0 244 130"
+      fill="none"
+      aria-hidden="true"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <g stroke="var(--accent)" opacity=".28" strokeWidth="1.4">
+        <path d="M26 90h6m-3-3v6m175-65h8m-4-4v8M55 22h6m-3-3v6" />
+        <circle cx="213" cy="91" r="2" />
+        <circle cx="33" cy="58" r="1.5" />
+      </g>
+      <g stroke="var(--accent)" strokeWidth="1.35" fill="var(--canvas)">
+        <g transform="rotate(-11 84 74)">
+          <rect
+            x="51"
+            y="39"
+            width="63"
+            height="71"
+            rx="8"
+            fill="var(--accent-pale)"
+            strokeOpacity=".42"
+          />
+          <path
+            d="M64 53h13m-13 9h25m-25 9h18m-18 9h28m-28 9h20"
+            strokeWidth="3"
+            opacity=".46"
+          />
+        </g>
+        <g transform="rotate(11 164 74)">
+          <rect
+            x="130"
+            y="39"
+            width="63"
+            height="71"
+            rx="8"
+            fill="var(--accent-pale)"
+            strokeOpacity=".42"
+          />
+          <path
+            d="M158 54v30h12m-12-15h12"
+            strokeOpacity=".58"
+            strokeWidth="2"
+          />
+          <rect
+            x="153"
+            y="50"
+            width="11"
+            height="8"
+            rx="2"
+            fill="var(--canvas)"
+            strokeOpacity=".65"
+          />
+          <rect
+            x="170"
+            y="65"
+            width="11"
+            height="8"
+            rx="2"
+            fill="var(--canvas)"
+            strokeOpacity=".65"
+          />
+          <rect
+            x="170"
+            y="80"
+            width="11"
+            height="8"
+            rx="2"
+            fill="var(--canvas)"
+            strokeOpacity=".65"
+          />
+        </g>
+        <path
+          d="M86 27a9 9 0 0 1 9-9h43l21 21v61a9 9 0 0 1-9 9H95a9 9 0 0 1-9-9z"
+          strokeWidth="1.8"
+        />
+        <path
+          d="M138 18v14a7 7 0 0 0 7 7h14z"
+          fill="var(--accent-pale)"
+          strokeWidth="1.8"
+        />
+        <path
+          d="M112 47h-3q-4 0-4 5v6q0 6-5 6 5 0 5 6v6q0 5 4 5h3m21-34h3q4 0 4 5v6q0 6 5 6-5 0-5 6v6q0 5-4 5h-3"
+          strokeWidth="3.4"
+        />
+        <path d="m126 55-7 18" strokeWidth="3.4" opacity=".55" />
+        <path d="M112 94h21" strokeWidth="2.5" opacity=".23" />
+      </g>
     </svg>
   )
 }

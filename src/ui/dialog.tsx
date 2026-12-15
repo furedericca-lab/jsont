@@ -3,7 +3,7 @@ export function Dialog({
   title,
   close,
   children,
-  label = 'Close',
+  label = '关闭',
   wide = false,
 }: PropsWithChildren<{
   title: string
@@ -16,6 +16,7 @@ export function Dialog({
     const el = d.current!,
       previous = document.activeElement as HTMLElement | null
     el.showModal()
+    el.querySelector<HTMLElement>('[data-initial-focus]')?.focus()
     return () => {
       el.close()
       if (previous?.isConnected) previous.focus()

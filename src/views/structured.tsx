@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   entries,
   pointer,
@@ -61,7 +61,7 @@ export function Tree(props: Props) {
   const [overrides, set] = useState<Record<string, boolean>>({}),
     [mode, setMode] = useState<0 | 1 | 2>(0),
     [from, setFrom] = useState(0),
-    [pageSize, setPageSize] = useState(220),
+    pageSize = 220,
     [filter, setFilter] = useState('')
   const line = useMemo(() => lineIndex(source), [source])
   const { rows, searchLimited } = useMemo(() => {
@@ -71,13 +71,13 @@ export function Tree(props: Props) {
       branch: boolean
       open: boolean
       end?: boolean
-      more?: boolean
     }[] = []
+    const maxRows = from + pageSize + 1
     const tree = rootEntry(root)
     const needle = filter.trim().toLowerCase()
     let scan = 0
     function walk(e: Entry, depth: number) {
-      if (result.length >= pageSize + from || depth > 128) return
+      if (result.length >= maxRows || depth > 128) return
       if (needle && ++scan > 4000) return
       const branch = e.node.type === 'object' || e.node.type === 'array'
       const open =
@@ -94,13 +94,11 @@ export function Tree(props: Props) {
       if (open || needle) {
         const max = Math.min(
           e.node.children?.length ?? 0,
-          needle ? Infinity : pageSize + from,
+          needle ? Infinity : maxRows,
         )
         for (
           let i = 0;
-          i < max &&
-          result.length < pageSize + from &&
-          (!needle || scan <= 4000);
+          i < max && result.length < maxRows && (!needle || scan <= 4000);
           i++
         ) {
           const next = entries(e, 1, i)[0]
@@ -111,24 +109,33 @@ export function Tree(props: Props) {
         !nav &&
         open &&
         (e.node.children?.length ?? 0) > 0 &&
-        result.length < pageSize + from
+        result.length < maxRows
       )
         result.push({ e, depth, branch, open, end: true })
     }
     walk(tree, 0)
     return { rows: result, searchLimited: !!needle && scan > 4000 }
   }, [root, overrides, mode, pageSize, from, filter, nav])
+  const start = Math.min(
+    from,
+    Math.floor(Math.max(0, rows.length - 1) / pageSize) * pageSize,
+  )
+  const visible = rows.slice(start, start + pageSize)
+  const scroll = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    void scroll.current?.scrollTo(0, 0)
+  }, [start, filter])
+  const path = '$' + pointer(getEntry(rootEntry(root), selection).path)
+  const rowLine = ({ e, end }: (typeof rows)[number]) =>
+    line(e.node.offset + (end ? e.node.length - 1 : 0))
   return (
     <section
       className={'tree-view ' + (nav ? 'nav-tree' : '')}
       aria-label={t(nav ? 'Navigation' : 'Tree')}
     >
       <div className="view-head">
-        <span
-          className="path"
-          title={pointer(getEntry(rootEntry(root), selection).path)}
-        >
-          {'$' + pointer(getEntry(rootEntry(root), selection).path)}
+        <span className="path" title={path}>
+          {path}
         </span>
         {nav ? (
           <input
@@ -176,8 +183,16 @@ export function Tree(props: Props) {
           {t('No matching paths.')}
         </p>
       )}
-      <div className="tree-scroll" role="list">
-        {rows.slice(from).map(({ e, depth, branch, open, end }) => (
+      <div className="tree-scroll" ref={scroll} role="list">
+        {start > 0 && (
+          <button
+            className="inline-more"
+            onClick={() => setFrom(Math.max(0, start - pageSize))}
+          >
+            {t('Show previous')}
+          </button>
+        )}
+        {visible.map(({ e, depth, branch, open, end }, index) => (
           <div
             className={
               'tree-row ' + (!end && selection === e.id ? 'selected' : '')
@@ -187,7 +202,10 @@ export function Tree(props: Props) {
           >
             {!nav && (
               <span className="gutter">
-                {line(e.node.offset + (end ? e.node.length - 1 : 0))}
+                {index === 0 ||
+                rowLine(visible[index - 1]) !== rowLine(visible[index])
+                  ? rowLine(visible[index])
+                  : ''}
               </span>
             )}
             <div
@@ -200,33 +218,46 @@ export function Tree(props: Props) {
                 </span>
               ) : (
                 <>
-                  <button
-                    className="disclose"
-                    disabled={!branch}
-                    tabIndex={branch ? 0 : -1}
-                    aria-label={(open ? 'Collapse ' : 'Expand ') + e.label}
-                    aria-expanded={branch ? open : undefined}
-                    onClick={() => set((x) => ({ ...x, [e.id]: !open }))}
-                  >
-                    {branch ? (open ? '▾' : '▸') : '·'}
-                  </button>
+                  {branch &&
+                  (e.node.children?.length ?? 0) > 0 &&
+                  !filter.trim() ? (
+                    <button
+                      className="disclose"
+                      aria-label={(open ? '折叠 ' : '展开 ') + e.label}
+                      aria-expanded={open}
+                      onClick={() => set((x) => ({ ...x, [e.id]: !open }))}
+                    >
+                      {open ? '▾' : '▸'}
+                    </button>
+                  ) : (
+                    <span className="disclose" aria-hidden="true" />
+                  )}
                   <button
                     className="node-value"
                     aria-label={t('Select node') + ' ' + e.label}
+                    title={nav ? '$' + pointer(e.path) : undefined}
                     onClick={() => select(e)}
                     onDoubleClick={() => editable && edit?.(e)}
                   >
                     {(nav || e.id !== '$' || !branch) && (
-                      <span className="key">
+                      <span
+                        className={
+                          e.parent?.type === 'array' ? 'array-index' : 'key'
+                        }
+                      >
                         {!nav && e.owner?.type === 'property'
                           ? JSON.stringify(e.label)
-                          : e.label}
+                          : e.parent?.type === 'array'
+                            ? '[' + e.label + ']'
+                            : e.label}
                       </span>
                     )}
                     {!nav && (
                       <>
                         {(e.id !== '$' || !branch) && (
-                          <span className="punct">: </span>
+                          <span className="punct">
+                            {e.parent?.type === 'array' ? ' ' : ': '}
+                          </span>
                         )}
                         <span className={'token ' + e.node.type}>
                           {branch && open
@@ -245,7 +276,8 @@ export function Tree(props: Props) {
                     <button
                       className="edit-node"
                       onClick={() => edit(e)}
-                      aria-label={'Edit ' + e.label}
+                      aria-label={'编辑 ' + e.label}
+                      title={'编辑 ' + e.label}
                     >
                       ✎
                     </button>
@@ -255,21 +287,10 @@ export function Tree(props: Props) {
             </div>
           </div>
         ))}
-        {from > 0 && (
+        {rows.length > start + pageSize && (
           <button
             className="inline-more"
-            onClick={() => setFrom(Math.max(0, from - pageSize))}
-          >
-            {t('Show previous')}
-          </button>
-        )}
-        {rows.length >= from + pageSize && (
-          <button
-            className="inline-more"
-            onClick={() => {
-              setFrom(from + pageSize)
-              setPageSize(Math.min(400, pageSize))
-            }}
+            onClick={() => setFrom(start + pageSize)}
           >
             {t('Show more')}
           </button>
@@ -282,13 +303,20 @@ export function Table({ root, source, selection, select, t }: Props) {
   const [stack, setStack] = useState<string[]>(['$']),
     [limit, setLimit] = useState(100),
     [density, setDensity] = useState(false)
+  const scroll = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    void scroll.current?.scrollTo(0, 0)
+  }, [stack])
   const e = getEntry(rootEntry(root), stack.at(-1) ?? '$')
   const children = entries(e, limit)
   const objectRows =
     e.node.type === 'array' && children.some((r) => r.node.type === 'object')
-  const availableCols = objectRows
-    ? [...new Set(children.flatMap((r) => entries(r, 32).map((c) => c.label)))]
+  const fieldsByRow = objectRows
+    ? children.map((r) => (r.node.type === 'object' ? entries(r, 32) : []))
     : []
+  const availableCols = [
+    ...new Set(fieldsByRow.flatMap((fields) => fields.map((f) => f.label))),
+  ]
   const cols = availableCols.slice(0, 24)
   const columnsLimited =
     objectRows &&
@@ -298,7 +326,10 @@ export function Table({ root, source, selection, select, t }: Props) {
       ))
   const drill = (entry: Entry) => {
     select(entry)
-    if (entry.node.type === 'object' || entry.node.type === 'array') {
+    if (
+      entry.id !== e.id &&
+      (entry.node.type === 'object' || entry.node.type === 'array')
+    ) {
       setStack((x) => [...x, entry.id])
       setLimit(100)
     }
@@ -311,6 +342,7 @@ export function Table({ root, source, selection, select, t }: Props) {
             <button
               key={s}
               onClick={() => {
+                select(getEntry(rootEntry(root), s))
                 setStack(stack.slice(0, i + 1))
                 setLimit(100)
               }}
@@ -330,7 +362,7 @@ export function Table({ root, source, selection, select, t }: Props) {
           )}
         </p>
       )}
-      <div className={'data-scroll ' + (density ? 'compact' : '')}>
+      <div ref={scroll} className={'data-scroll ' + (density ? 'compact' : '')}>
         <table>
           <thead>
             <tr>
@@ -350,14 +382,20 @@ export function Table({ root, source, selection, select, t }: Props) {
             </tr>
           </thead>
           <tbody>
-            {(children.length ? children : [e]).map((r) => (
+            {(children.length ? children : [e]).map((r, index) => (
               <tr className={selection === r.id ? 'selected' : ''} key={r.id}>
                 <th scope="row">
-                  <button onClick={() => drill(r)}>{r.label}</button>
+                  <button onClick={() => drill(r)}>{r.label || '""'}</button>
                 </th>
-                {cols.length ? (
+                {cols.length && r.node.type !== 'object' ? (
+                  <td colSpan={cols.length} className={'token ' + r.node.type}>
+                    {describe(source, r)}
+                  </td>
+                ) : cols.length ? (
                   cols.map((c) => {
-                    const fields = entries(r, 32).filter((f) => f.label === c)
+                    const fields = fieldsByRow[index].filter(
+                      (f) => f.label === c,
+                    )
                     return (
                       <td key={c}>
                         {fields.map((f) => (
@@ -369,10 +407,7 @@ export function Table({ root, source, selection, select, t }: Props) {
                             {describe(source, f)}
                           </button>
                         ))}
-                        {fields.length === 0 &&
-                          (r.node.type === 'object'
-                            ? '—'
-                            : describe(source, r))}
+                        {fields.length === 0 && '—'}
                       </td>
                     )
                   })
@@ -381,7 +416,7 @@ export function Table({ root, source, selection, select, t }: Props) {
                     <td className={'token ' + r.node.type}>
                       {describe(source, r)}
                     </td>
-                    <td>{r.node.type}</td>
+                    <td>{t(r.node.type)}</td>
                   </>
                 )}
               </tr>

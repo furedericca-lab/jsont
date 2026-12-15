@@ -1,9 +1,12 @@
 import {
   decodeFragment,
   SHARE_MAX_BYTES,
+  TOO_LARGE,
   type ShareRequest,
   type ShareResponse,
 } from './share-format'
+
+export { isTextFragment } from './share-format'
 
 function run(request: ShareRequest, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -26,21 +29,21 @@ function run(request: ShareRequest, signal?: AbortSignal): Promise<string> {
     }
     const abort = () => fail(signal?.reason)
     let timeout = setTimeout(
-      () => fail(Error('The share codec took too long to load. Try again.')),
+      () => fail(Error('分享组件加载超时，请重试。')),
       20000,
     )
     signal?.addEventListener('abort', abort, { once: true })
     worker.onmessage = ({ data }: MessageEvent<ShareResponse>) => {
       if (!active) return
       if (!data || typeof data !== 'object')
-        return fail(Error('Unexpected share worker response.'))
+        return fail(Error('分享组件返回异常，请重试。'))
       if ('ready' in data) {
         if (ready || data.ready !== true)
-          return fail(Error('Unexpected share worker response.'))
+          return fail(Error('分享组件返回异常，请重试。'))
         ready = true
         clearTimeout(timeout)
         timeout = setTimeout(
-          () => fail(Error('Sharing took too long. Export a file instead.')),
+          () => fail(Error('处理超时，请改用文件传递。')),
           5000,
         )
         worker.postMessage(request)
@@ -49,18 +52,17 @@ function run(request: ShareRequest, signal?: AbortSignal): Promise<string> {
       if ('error' in data && typeof data.error === 'string')
         return fail(Error(data.error))
       if (!ready || !('value' in data) || typeof data.value !== 'string')
-        return fail(Error('Unexpected share worker response.'))
+        return fail(Error('分享组件返回异常，请重试。'))
       finish()
       resolve(data.value)
     }
-    worker.onerror = () => fail(Error('The share codec could not load.'))
+    worker.onerror = () => fail(Error('无法加载分享组件，请刷新后重试。'))
   })
 }
 export async function fragment(source: string, signal?: AbortSignal) {
-  if (source.length > SHARE_MAX_BYTES)
-    throw Error('This JSON is too large for a link. Export a file instead.')
+  if (source.length > SHARE_MAX_BYTES) throw Error(TOO_LARGE)
   return run({ source }, signal)
 }
 export async function unfragment(hash: string, signal?: AbortSignal) {
-  return hash ? run({ bytes: decodeFragment(hash) }, signal) : ''
+  return hash ? run(decodeFragment(hash), signal) : ''
 }

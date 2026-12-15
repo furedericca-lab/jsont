@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { type Doc, views } from '../app/state'
-import { type T, tr } from './i18n'
+import { inspect, type Inspection } from '../app/inspect'
+import { type T } from './i18n'
 import { format } from '../json/format'
 import { convert, diff, formats, type Format, type Change } from '../json/tools'
-import { requireJson } from '../json/syntax'
+import { keyOf, valueOf, requireJson } from '../json/syntax'
 import { download, importFile } from '../io/files'
 import { fragment } from '../io/share'
 import { runQuery, engines, examples, type Engine } from '../tools/query'
@@ -25,6 +26,7 @@ type Props = {
   t: T
   doc: Doc
   docs: Doc[]
+  inspection?: Inspection
   prefs: Prefs
   setPrefs: (p: Prefs) => void
   apply: (s: string) => void
@@ -51,11 +53,13 @@ function Result({
   value,
   copy,
   name = 'result.txt',
+  copyLabel,
 }: {
   t: T
   value: string
   copy: (s: string) => void
   name?: string
+  copyLabel?: string
 }) {
   return (
     <>
@@ -69,7 +73,9 @@ function Result({
         />
       </label>
       <PanelActions>
-        <button onClick={() => copy(value)}>{t('Copy output')}</button>
+        <button onClick={() => copy(value)}>
+          {copyLabel ?? t('Copy output')}
+        </button>
         <button onClick={() => download(value, name)}>
           {t('Download output')}
         </button>
@@ -77,6 +83,31 @@ function Result({
     </>
   )
 }
+const rootQueries: Record<Engine, string> = {
+  'JS Function': 'data',
+  JMESPath: '@',
+  JSONPath: '$',
+  'JQ Cmd': '.',
+}
+
+// The walkthrough queries assume rows[].n. Offer those only when this shape
+// exists; a user's unrelated document should produce a useful result on Run.
+function hasExampleRows(inspection?: Inspection) {
+  if (inspection?.kind !== 'valid' || inspection.root.type !== 'object')
+    return false
+  const property = inspection.root.children?.find((p) => keyOf(p) === 'rows')
+  if (!property) return false
+  const rows = valueOf(property)
+  return (
+    rows.type === 'array' &&
+    !!rows.children?.length &&
+    rows.children.every(
+      (row) =>
+        row.type === 'object' && row.children?.some((p) => keyOf(p) === 'n'),
+    )
+  )
+}
+
 export default function ToolPanel(p: Props) {
   const { name, t, doc, docs, prefs, setPrefs, copy } = p
   const [input, setInput] = useState(''),
@@ -89,11 +120,10 @@ export default function ToolPanel(p: Props) {
     [target, setTarget] = useState(''),
     [changes, setChanges] = useState<Change[] | null>(null),
     [engine, setEngine] = useState<Engine>('JS Function'),
-    [query, setQuery] = useState(examples['JS Function']),
+    [queryDraft, setQuery] = useState<string | null>(null),
     [running, setRunning] = useState(false),
     [schema, setSchema] = useState(false),
     [theme, setTheme] = useState(prefs.theme),
-    [lang, setLang] = useState(prefs.lang),
     [view, setView] = useState(doc.view),
     [mockMethod, setMockMethod] = useState<'GET' | 'POST'>('GET'),
     [zoom, setZoom] = useState(1),
@@ -103,6 +133,14 @@ export default function ToolPanel(p: Props) {
       clip: boolean
     } | null>(null),
     [fit, setFit] = useState(false)
+  const queryDefaults = useMemo(
+    () =>
+      name === 'Query' && hasExampleRows(p.inspection) ? examples : rootQueries,
+    [name, p.inspection],
+  )
+  const query = queryDraft ?? queryDefaults[engine]
+  const comparison = useRef<HTMLInputElement>(null)
+  const uploadRevision = useRef(0)
   const stop = useRef<null | (() => void)>(null)
   useEffect(() => {
     return () => {
@@ -189,6 +227,7 @@ export default function ToolPanel(p: Props) {
         t={t}
         value={result}
         copy={copy}
+        copyLabel={name === 'Share' ? t('Copy link') : undefined}
         name={
           name === 'Query'
             ? 'query.json'
@@ -215,18 +254,6 @@ export default function ToolPanel(p: Props) {
     body = (
       <div className="settings">
         <label className="field">
-          {t('Language')}
-          <select
-            value={prefs.lang}
-            onChange={(e) =>
-              setPrefs({ ...prefs, lang: e.target.value as Prefs['lang'] })
-            }
-          >
-            <option value="en">English</option>
-            <option value="zh">简体中文</option>
-          </select>
-        </label>
-        <label className="field">
           {t('Theme')}
           <select
             value={prefs.theme}
@@ -250,7 +277,9 @@ export default function ToolPanel(p: Props) {
             }
           >
             {[12, 14, 16, 18].map((n) => (
-              <option key={n}>{n}</option>
+              <option key={n} value={n}>
+                {n} px
+              </option>
             ))}
           </select>
         </label>
@@ -259,17 +288,14 @@ export default function ToolPanel(p: Props) {
   } else if (name === 'Help') {
     body = (
       <>
-        <p>{t('Independent browser-only workbench.')}</p>
         <p>
-          {t('All editing stays local. No sign-in, cloud sync or public API.')}
+          拖入 UTF-8 文本文件，或直接粘贴内容。JSON
+          可以切换视图，普通文本可直接编辑和分享。
         </p>
         <p>
-          {tr(
-            t,
-            'Paste JSON or open a UTF-8 file. Try Tree for structure, Text for code, Column for linked navigation and Table for records.',
-            '粘贴 JSON 或打开 UTF-8 文件。树形用于浏览结构，文本用于编辑，分栏用于联动导航，表格用于查看记录。',
-          )}
+          保存只会写入当前浏览器的本地文件。清除网站数据后无法恢复，重要内容请下载备份。
         </p>
+        <p>分享链接包含可还原的原文。发送前请移除密钥、密码和个人信息。</p>
         <p>
           <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>O</kbd> {t('Open file')} ·{' '}
           <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>S</kbd> {t('Save')} ·{' '}
@@ -293,7 +319,7 @@ export default function ToolPanel(p: Props) {
       <>
         <div className="fields-row">
           <label className="field">
-            {tr(t, 'Indent', '缩进')}
+            {'缩进'}
             <select
               value={indent}
               onChange={(e) => {
@@ -308,7 +334,7 @@ export default function ToolPanel(p: Props) {
             </select>
           </label>
           <label className="field">
-            {tr(t, 'Syntax', '语法')}
+            {'语法'}
             <select
               value={quote}
               onChange={(e) => {
@@ -331,7 +357,7 @@ export default function ToolPanel(p: Props) {
               clearResult()
             }}
           />
-          {tr(t, 'Trailing newline', '保留末尾换行')}
+          末尾添加换行
         </label>
         <PanelActions>
           <button onClick={() => act(() => setResult(go()))}>
@@ -392,46 +418,65 @@ export default function ToolPanel(p: Props) {
   } else if (name === 'Diff') {
     body = (
       <>
-        <label className="field">
-          {t('Compare with tab')}
-          <select
-            value={target}
-            onChange={(e) => {
-              setTarget(e.target.value)
-              setChanges(null)
-            }}
-          >
-            <option value="">{t('Paste comparison JSON')}</option>
-            {docs
-              .filter((x) => x.id !== doc.id)
-              .map((x) => (
-                <option value={x.id} key={x.id}>
-                  {x.title}
-                </option>
-              ))}
-          </select>
-        </label>
+        {docs.length > 1 && (
+          <label className="field">
+            {t('Compare with tab')}
+            <select
+              value={target}
+              onChange={(e) => {
+                clearResult()
+                uploadRevision.current++
+                setTarget(e.target.value)
+                setChanges(null)
+              }}
+            >
+              <option value="">{t('Paste comparison JSON')}</option>
+              {docs
+                .filter((x) => x.id !== doc.id)
+                .map((x) => (
+                  <option value={x.id} key={x.id}>
+                    {['Untitled', 'Shared document', 'Query result'].includes(
+                      x.title,
+                    )
+                      ? t(x.title)
+                      : x.title}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
         {!target && (
           <>
             {area(t('Paste comparison JSON'), input, (s) => {
+              uploadRevision.current++
+              clearResult()
               setInput(s)
               setChanges(null)
             })}
-            <label className="field">
-              {t('Upload comparison')}
-              <input
-                type="file"
-                accept=".json,.txt,application/json,text/plain"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file)
-                    asyncAct(async () => {
-                      setInput(await importFile(file))
-                      setChanges(null)
-                    })
-                }}
-              />
-            </label>
+            <input
+              ref={comparison}
+              hidden
+              type="file"
+              aria-label={t('Upload comparison')}
+              accept=".json,.txt,application/json,text/plain"
+              onChange={(e) => {
+                const file = e.currentTarget.files?.[0]
+                e.currentTarget.value = ''
+                if (!file) return
+                const request = ++uploadRevision.current
+                clearResult()
+                setChanges(null)
+                void importFile(file).then(
+                  (value) => {
+                    if (request === uploadRevision.current) setInput(value)
+                  },
+                  (error: Error) => {
+                    if (request === uploadRevision.current)
+                      setError(error.message)
+                  },
+                )
+              }}
+            />
           </>
         )}
         <PanelActions>
@@ -451,13 +496,24 @@ export default function ToolPanel(p: Props) {
           >
             {t('Compare')}
           </button>
+          {!target && (
+            <button onClick={() => comparison.current?.click()}>
+              {t('Upload comparison')}
+            </button>
+          )}
         </PanelActions>
         {changes &&
           (changes.length ? (
             <div className="diff-list">
+              <div className="diff-row diff-heading">
+                <span>变化</span>
+                <span>路径</span>
+                <span>当前文档</span>
+                <span>对比文档</span>
+              </div>
               {changes.slice(0, 300).map((c) => (
                 <div className={'diff-row ' + c.kind} key={c.path}>
-                  <b>{c.kind}</b>
+                  <b>{t(c.kind)}</b>
                   <code>{c.path || '$'}</code>
                   <span>{c.before?.slice(0, 500)}</span>
                   <span>{c.after?.slice(0, 500)}</span>
@@ -469,7 +525,7 @@ export default function ToolPanel(p: Props) {
                     download(JSON.stringify(changes, null, 2), 'changes.json')
                   }
                 >
-                  Download all {changes.length} changes
+                  下载全部 {changes.length} 项差异
                 </button>
               )}
             </div>
@@ -491,7 +547,9 @@ export default function ToolPanel(p: Props) {
             }}
           >
             {formats.map((f) => (
-              <option key={f}>{f}</option>
+              <option key={f} value={f}>
+                {t(f)}
+              </option>
             ))}
           </select>
         </label>
@@ -519,12 +577,14 @@ export default function ToolPanel(p: Props) {
             onChange={(e) => {
               const v = e.target.value as Engine
               setEngine(v)
-              setQuery(examples[v])
+              setQuery(null)
               clearResult()
             }}
           >
             {engines.map((f) => (
-              <option key={f}>{f}</option>
+              <option key={f} value={f}>
+                {t(f)}
+              </option>
             ))}
           </select>
         </label>
@@ -534,32 +594,34 @@ export default function ToolPanel(p: Props) {
         })}
         <p className="muted">
           {engine === 'JS Function'
-            ? tr(
-                t,
-                'Use an expression over data or an arrow function receiving data. Runs in an isolated QuickJS VM.',
-                '输入以 data 为参数的表达式或箭头函数，在隔离的 QuickJS 中执行。',
-              )
+            ? '输入以 data 为参数的表达式或箭头函数，在隔离的 QuickJS 中执行。'
             : engine === 'JSONPath'
-              ? tr(
-                  t,
-                  'JSONPath selectors only. Script filters are disabled.',
-                  '仅允许 JSONPath 选择器，脚本过滤已停用。',
-                )
-              : tr(
-                  t,
-                  'The result is local and never replaces the source.',
-                  '结果仅保留在本地，不会替换源文档。',
-                )}
+              ? '仅允许 JSONPath 选择器，脚本过滤已停用。'
+              : '结果仅保留在本地，不会替换源文档。'}
         </p>
         <PanelActions>
-          <button className="primary" disabled={running} onClick={queryRun}>
+          <button
+            className="primary"
+            disabled={running || !p.inspection || !query.trim()}
+            onClick={queryRun}
+          >
             {t('Run')}
           </button>
+          {queryDraft !== null && !running && (
+            <button
+              onClick={() => {
+                setQuery(null)
+                clearResult()
+              }}
+            >
+              重置查询
+            </button>
+          )}
           {running && (
             <button
               onClick={() => {
                 clearResult()
-                p.notify(tr(t, 'Query cancelled.', '查询已取消。'))
+                p.notify('查询已取消。')
               }}
             >
               {t('Cancel query')}
@@ -575,23 +637,24 @@ export default function ToolPanel(p: Props) {
       </>
     )
   } else if (name === 'Share' || name === 'Embed') {
+    const textEmbed =
+      name === 'Embed' &&
+      (p.inspection ?? inspect(doc.source, doc.textHint)).kind !== 'valid'
+    const embedView = textEmbed ? 'text' : view
     body = (
       <>
         <p className="notice">
-          {tr(
-            t,
-            'Anyone with the link can read the JSON. The link never expires and cannot be revoked.',
-            '任何获取链接的人均可阅读JSON；分享后不会到期且无法撤销。',
-          )}
+          内容会直接写入链接，不上传服务器。任何拿到链接的人都能读取；链接不会过期，也无法撤回。请勿分享密钥或隐私资料。
         </p>
+        {name === 'Share' && (
+          <p className="muted">
+            支持 JSON、纯文本和日志。直接生成链接即可，原文不会被转换或覆盖。
+          </p>
+        )}
         {name === 'Embed' && (
           <>
             <p className="muted">
-              {tr(
-                t,
-                'Use this iframe on a different-origin page. Same-origin embedding is not a security boundary.',
-                '请在不同源的页面上使用此 iframe，同源嵌入不提供隔离。',
-              )}
+              {'请在不同源的页面上使用此 iframe，同源嵌入不提供隔离。'}
             </p>
             <div className="fields-row">
               <label className="field">
@@ -608,28 +671,16 @@ export default function ToolPanel(p: Props) {
                 </select>
               </label>
               <label className="field">
-                {t('Language')}
-                <select
-                  value={lang}
-                  onChange={(e) => {
-                    setLang(e.target.value as typeof lang)
-                    clearResult()
-                  }}
-                >
-                  <option value="en">English</option>
-                  <option value="zh">简体中文</option>
-                </select>
-              </label>
-              <label className="field">
                 {t('View')}
                 <select
-                  value={view}
+                  value={embedView}
+                  disabled={textEmbed}
                   onChange={(e) => {
                     setView(e.target.value as typeof view)
                     clearResult()
                   }}
                 >
-                  {views.map((v) => (
+                  {(textEmbed ? ['text'] : views).map((v) => (
                     <option key={v} value={v}>
                       {t(v[0].toUpperCase() + v.slice(1))}
                     </option>
@@ -639,10 +690,13 @@ export default function ToolPanel(p: Props) {
             </div>
           </>
         )}
+        {!doc.source.length && (
+          <p className="muted">请先输入或打开要分享的内容。</p>
+        )}
         <PanelActions>
           <button
             className="primary"
-            disabled={running}
+            disabled={running || doc.source.length === 0}
             onClick={() =>
               startShare((hash) => {
                 if (name === 'Share') {
@@ -654,20 +708,21 @@ export default function ToolPanel(p: Props) {
                   const u = new URL('./embed/', location.href)
                   u.search = new URLSearchParams({
                     theme,
-                    lang,
-                    view,
+                    view: embedView,
                   }).toString()
                   u.hash = hash
                   setResult(
-                    '<iframe title="JSON document" src="' +
+                    '<iframe title="分享文档" src="' +
                       u.href.replace(/&/g, '&amp;').replace(/"/g, '&quot;') +
-                      '" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer" width="100%" height="440"></iframe>',
+                      '" sandbox="allow-scripts allow-same-origin allow-downloads" referrerpolicy="no-referrer" width="100%" height="440"></iframe>',
                   )
                 }
               })
             }
           >
-            {t(name === 'Share' ? 'Generate link' : 'Generate iframe')}
+            {running
+              ? '正在压缩…'
+              : t(name === 'Share' ? 'Generate link' : 'Generate iframe')}
           </button>
         </PanelActions>
         {output}
@@ -722,18 +777,12 @@ export default function ToolPanel(p: Props) {
             <div className="diagram">
               <img
                 src={picture.url}
-                alt="JSON structure diagram"
+                alt="JSON 结构图"
                 style={{ width: fit ? '100%' : picture.wide * zoom }}
               />
             </div>
             {picture.clip && (
-              <p className="notice">
-                {tr(
-                  t,
-                  'Only the first 160 nodes are shown.',
-                  '图示最多显示 160 个节点。',
-                )}
-              </p>
+              <p className="notice">{'图示最多显示 160 个节点。'}</p>
             )}
           </>
         )}
@@ -768,13 +817,7 @@ export default function ToolPanel(p: Props) {
                   ])
                   p.notify(t('Copied.'))
                 } catch {
-                  p.notify(
-                    tr(
-                      t,
-                      'Image clipboard unavailable; exported PNG.',
-                      '无法复制图像，已改为导出 PNG。',
-                    ),
-                  )
+                  p.notify('无法复制图像，已改为导出 PNG。')
                   download(data, 'diagram.png')
                 }
               })
@@ -789,11 +832,7 @@ export default function ToolPanel(p: Props) {
     body = (
       <>
         <p className="notice">
-          {tr(
-            t,
-            'Local preview only. No URL is created and no request is sent.',
-            '仅本地预览，不创建 URL，也不会发送网络请求。',
-          )}
+          {'仅本地预览，不创建 URL，也不会发送网络请求。'}
         </p>
         <label className="field">
           {t('Method')}
@@ -841,7 +880,7 @@ export default function ToolPanel(p: Props) {
               )
             }
           >
-            {tr(t, 'Download response body', '下载响应内容')}
+            {'下载响应内容'}
           </button>
         </PanelActions>
         {output}
@@ -852,7 +891,7 @@ export default function ToolPanel(p: Props) {
     <div className="panel-content">
       {error && (
         <p role="alert" className="problem">
-          {error}
+          {t(error)}
         </p>
       )}
       {running && <p role="status">{t('Preparing…')}</p>}
