@@ -1,0 +1,100 @@
+{
+  "zh_CN_notes": [
+    "周日从西门出发的时候，路边的修车铺还没开门。遮雨棚下靠着一排自行车，每辆车的后座都系着不同颜色的细绳。孩子问我这是做什么用的。我猜是为了让车主远远就能认出自己的那辆，他坚持说绳子是用来晾公园里捡来的贝壳的。",
+    "沿着河堤走了十来分钟，前面的人越来越多。原来水位退下去以后，露出一条平时看不见的石头小路。两边浅滩上停着白鹭，偶尔有一只抬起腿，猛地往前跨一步，再低下头去啄水里的什么东西。孩子脱了鞋跑过去，只捡到几块缺了角的瓦片。",
+    "我们在桥底下吃完带来的面包，把果皮收进纸袋，又顺路去买了几根青菜。摊主把洗好的菜放在竹篮里，拿出一把旧剪刀，剪掉最外面的几片黄叶，说今天回去加点姜丝炒就很好。临走时他叫住我们，从围裙口袋里掏出一枚被河水磨得发亮的螺壳。",
+    "再经过修车铺时，那些细绳已经不见了，换成了一块写着租金和归还时间的木牌。孩子低头看了看手里那枚小小的螺壳，问下一次能不能借两辆车，沿河一直骑到旧码头。我说可以，但得等下过雨，等那条石头小路重新回到水里。"
+  ],
+  "zh_CN_tech": [
+    "# 让计划任务错开执行",
+    "每天早晨八点，报表服务会突然收到一批请求。如果直接追加机器，通常只能让第一轮的等待时间缩短一些。真正拖慢处理的是后面的数据库连接池：同一个部门的十几个查询都在重复读取昨天的库存清单。",
+    "## 找到请求来自哪里",
+    "先按调用来源和时间分组。记录任务名称、预计开始时间、实际领取时间和完成时间，不要把完整的查询条件写入日志。以五分钟为一个窗口，可以看出哪些任务排在一起，哪些任务只是执行得比较久。",
+    "## 用稳定的偏移量分散负载",
+    "给每份报表分配一个固定编号，取编号的散列值对可用秒数求余。这样同一份报表每天都在差不多的时刻生成，用户也知道什么时候回来查看。工作日和节假日用两套日历，不能依靠跳过星期六和星期日来处理所有地区的例外。",
+    "## 遇到失败怎么办",
+    "超时后先检查上一次结果是否已经写入。只有还没有结果的任务才需要重试，并且要为重试次数设置上限。管理员手动发起的任务可以插队，但必须保留原来的记录，这样才能解释为什么某一天的报表比平时多生成了一份。",
+    "上线前保留旧计划，在测试库里并行跑一个完整周期。核对汇总金额、空行和保留的小数位数，再停掉旧任务。"
+  ],
+  "zh_TW_notes": [
+    "吸過一整晚的雨水，窗臺上的木板彎了一點。母親拿舊毛巾墊住花盆，沿著邊緣把積水擦乾，接著從抽屜找出一把鐵尺，叫我量一量還能不能裝回去年訂做的紗窗。",
+    "我以為這件事不用半個鐘頭。換了衣服才發現，鐵尺上印著兩行小字，一行是木工用的臺尺，另一行早被人用黑色麥克筆塗掉了。巷口那間五金行去年就歇業了，附近的鄰居倒是還記得老師傅搬去了哪裡。折騰到中午，我們終於帶著拆下來的鋁框搭上公車。",
+    "老師傅的工作間在市場樓上。門邊掛著一串風鈴，風吹過去，卻只聽見鈍鈍的摩擦聲。他拿了一片磨過的玻璃，隔著陽光看框邊的縫隙，說不用整扇換掉，墊高一頭就好。母親等他去後面找零件，悄悄把兩顆橘子塞進他的工具袋。",
+    "回家那趟雨已經停了。傍晚風一吹，車站的廣播跟樓下小吃店的收音機混在一起，吵得我幾乎聽不見電話響。我伸手把窗關上，才想起來，修好的紗窗還放在公車最後一排。"
+  ],
+  "zh_TW_tech": [
+    "# 整理租借設備的交接紀錄",
+    "借用人從手機填寫表單時，最容易弄錯的是預計歸還日期。若起始日是月底，直接加上一個月可能落到下下個月的第一天。這一版先把規則寫清楚，然後讓櫃檯人員用相同的畫面查詢。",
+    "## 借出",
+    "1. 掃描機身條碼，確認序號和清單一致。\n2. 核對配件數量；沒有充電器的機型直接略過這一欄。\n3. 輸入預計歸還時間。若該日休館，顯示下一個可受理的時段。",
+    "同一臺設備不可同時借給兩人。兩位同事都停在確認畫面時，先送出的那筆生效。後送出的畫面保留已填內容，並顯示現有紀錄的編號，讓同事可以立即核對。",
+    "## 歸還",
+    "先檢查外觀，再請借用人當面清除暫存的照片。確認所有附件都齊全後才關閉紀錄。遇到設備故障時，請在維修清單建立一筆新項目，保留原來的借出時間和實際歸還時間。",
+    "> 表單上的聯絡方式只供這次交接使用。每週匯出報表時只需要保留設備分類、使用天數和故障原因。"
+  ],
+  "zh_CN_brief": [
+    "下午那批样品先不要装箱，等仓库把昨天退回来的三件一起补上。快递员四点半之前会到，如果标签还没有打好，就把临时编号贴在箱子右上角，交接的时候再逐个核对。"
+  ],
+  "en_story": [
+    "At low tide the ferry landing was a long walk from the ticket office. The children ran ahead, counting the gaps between the boards, while the rest of us took turns dragging a blue suitcase with a broken wheel. Every few steps it caught on a nail and tipped over.",
+    "A gull had built a nest on the red light at the end of the pier. We stood at a polite distance and tried to decide whether there were two chicks or three. The smaller one kept disappearing into a tangle of fishing line. Across the water a man in a yellow jacket waved twice and went back inside his cabin.",
+    "By noon we had given up on a hot lunch. A woman with a basket of peaches offered us the ones that had bruised on the bus, and my brother found a packet of salt in his coat. We ate on the steps with our feet just above the water. Someone began playing a tune on a tiny radio, too softly to follow.",
+    "When the boat finally came, the deckhand lifted the blue case as though it weighed nothing. He turned it over and found a strip of purple ribbon wound tightly round the axle. One quick pull set the wheel spinning again. It made a cheerful rattle all the way across the deck."
+  ],
+  "en_guide": [
+    "# Working with a local event archive",
+    "A compressed archive can contain records from several releases of the same application. Before running a report, check which fields were actually written and whether timestamps include a time zone. The examples below use a disposable project folder.",
+    "## Installation",
+    "The command line tools require a recent version of Node. From the root of the repository, install the locked dependencies and build the importer:",
+    "```sh\nnpm ci\nnpm run compile\n```",
+    "## Import a sample",
+    "Create a directory called `inbox` and copy a single file into it. Keep a separate copy of the original archive. Run the importer with the preview option and compare the number of accepted rows with the count in the release notes.",
+    "```bash\nnode ./bin/import.mjs --preview ./inbox\n```",
+    "## Why are some dates missing?",
+    "An empty date can mean that a record was created before the device had a reliable clock. The importer leaves that field blank instead of substituting the current time. To include these records in the report, group them by source and put the unassigned dates in a separate section.",
+    "Changes to the output directory apply to the next import. Existing reports stay where they are until you move or remove them."
+  ],
+  "en_reference": [
+    "# Coordinate system",
+    "All distances are expressed in millimetres. Positive values move the cursor away from the origin. When an axis is inverted, the transformation is applied after scaling and before clipping. This order matters for drawings imported from older machines.",
+    "## Examples",
+    "- A line starting on the right edge remains visible if its endpoint lies inside the page.\n- A point outside both margins is ignored, even when the stroke around it would overlap the printable area.\n- Curves are subdivided until the midpoint is within a quarter of a pixel of the straight segment.",
+    "The preview shows the page as it would appear on paper. It does not account for mechanical backlash, the thickness of the pen, or slight differences between the nominal and measured paper size.",
+    "## Calibration",
+    "Draw a square near the centre of a clean sheet. Measure the top edge twice, reversing the ruler between measurements. Repeat along the left edge. If the two averages differ, adjust each axis separately and repeat the drawing. A diagonal measurement helps reveal skew that independent scale adjustments cannot correct."
+  ],
+  "en_note": [
+    "The rehearsal starts a little earlier tomorrow because we only have the hall until noon. Please bring a pencil and the loose pages from last week's arrangement. I'll leave the back door open while we move the chairs."
+  ],
+  "en_dev": [
+    "# Review environments for small changes",
+    "A review environment is created when a contributor opens a pull request. Each environment has its own database and a short-lived address. The address stays the same when the contributor pushes a new commit, but the database is rebuilt whenever the migration list changes.",
+    "## Configuration",
+    "Copy the sample settings into the project directory. Set `REVIEW_HOST` to the name of a machine that can be reached from the test network. Leave the password field empty; the launcher creates a temporary credential and passes it to the application at startup.",
+    "## Running the tests",
+    "Use the following command to run the browser tests against a local build:",
+    "```bash\nnpm run test:browser -- --project=desktop\n```",
+    "To reproduce an error from the server, download the test report and check the version of the browser. Make sure that the local machine uses the same language and clock settings before comparing screenshots.",
+    "## Cleanup",
+    "When the pull request is closed, the review environment is removed during the next cleanup cycle. The report remains available for a week. Do not rely on the temporary address as a permanent link in the documentation."
+  ],
+  "mixed_demo": [
+    "# 產線燈號的測試筆記",
+    "測試台每隔五秒送出一次訊號。切斷電源之後，網頁應先顯示「等候回應」，連續三次沒有收到資料才切換成灰色。值班人員畫面上的紅燈要留給已經確認的故障。",
+    "## Local replay",
+    "Capture a short sequence with the simulator. Insert a delay before the second status change and compare the timestamp at the source with the one shown on the dashboard.",
+    "```ts\nfor (const frame of replay) {\n  await clock.advance(frame.delay)\n  station.receive(frame.value)\n}\n```",
+    "## 需要注意的地方",
+    "如果瀏覽器背景分頁被暫停，倒數計時可能延遲很久才更新。切回頁面時先重新讀取最近一筆資料，再決定要不要提示使用者。直接清掉所有記錄會讓前一班留下來的故障看起來像是已經修好了。",
+    "The test passes when the display matches the last confirmed state and the original incident is still present in the history."
+  ],
+  "mixed_code": [
+    "# 日志归档与导出",
+    "服务进程只向标准输出写入一行 JSON。采集程序给每条记录加上节点名和接收时间，再根据日期写入不同的文件。这里要保留原来的 `eventTime`，不能用收到消息的时间直接覆盖。",
+    "## Example",
+    "```json\n{\"source\":\"queue\",\"eventTime\":\"2026-04-01T09:00:00Z\",\"state\":\"waiting\"}\n```",
+    "在日志目录里执行 `node inspect.mjs --summary` 可以查看各个分区的记录数。处理失败时，先看最后一条错误消息所在的行号，再回到原始文件检查它前后的内容。旧版本写出的换行符也要保留。",
+    "## Notes for operators",
+    "An export is complete when the manifest and the data file agree on the number of records. Do not remove the working copy until the archive has been read back on a second machine."
+  ]
+}

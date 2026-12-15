@@ -269,3 +269,59 @@ Exploratory research: [RFC 7932](https://www.rfc-editor.org/rfc/rfc7932.html#sec
 **Worker cost.** An isolated same-browser Chromium 158 production-CSP comparison measured up to 1,437 ms after worker readiness for the largest tested v3 input; every shareable sample opened and downloaded byte-for-byte in the standalone reader. Compressed lazy worker JavaScript increased by about 1.7 KiB under Brotli 11 for the whole v3 pass, including 969 bytes for the dictionary tables and matcher measured against a token-only control (same WASM, no additional initial app JS module). Dictionary bytes are not included in any share URL.
 
 Final second-pass gate: TypeScript check, production build, 34 unit tests and all 44 Chromium end-to-end tests passed in the integrated checkout. The two additional browser regressions verify opening a pre-existing v2 text link in both surfaces and generating/reading/downloading a previously oversized UUID-heavy document. No production publication or infrastructure change.
+
+### 2026-12-15 compression ablation and admission threshold
+
+The local v3 baseline is commit `f062995631c5f3500fddec5596889ae77e84ba72`. This follow-up is isolated from build-size work; neither branch changes production. Measure the whole URL fragment including the version and Base64URL overhead, excluding the identical site URL. Use direct UTF-8 Brotli at quality 11 as the reference for the legacy transform tier; use the best eligible legacy result as the reference for the newer token and phrase tier. A transform must save at least 3% relative to that reference to be emitted. Among qualifying candidates in the same tier, use the shortest. Preserve byte-exact decoding of previous versions, including dictionary IDs.
+
+Independent ablation used synthetic inputs and the pinned browser Brotli WASM's Node entry. On 64 inputs it checked 224 variant outputs (including 48 oversize URL rejections) and 64 production selector outputs for exact reconstruction. The table reports eligibility and wins against plain Brotli, except where an incremental baseline is stated. These are selected examples, not universal ratios.
+
+| Technique | Representative fragment characters and comparison |
+| --- | --- |
+| Contextual decimal delta | Product JSON 4,653 → 2,177 (−53.21%). Timestamped log 7,711 → 4,069 (−47.23%). 10/34 applicable tests clear 3%. |
+| UTF-16LE | Chinese notes 4,197 → 3,808 (−9.27%). 7/14 applicable tests clear 3%. |
+| Decimal pairs | Product JSON 4,653 → 4,036 (−13.26%) alone, or 2,177 → 1,596 (−26.69%) on the delta output. 14/17 applicable tests clear 3% alone. |
+| Hex/UUID | UUID list 8,053 → 6,794 (−15.63%) with this lane alone. 14/15 applicable tests clear 3%. |
+| Combined decimal and hex lanes | Scene YAML 7,020 → 5,762 (−17.92%); hex alone was 6,039. 21/24 applicable tests clear 3%. |
+| Previous 64-entry Chinese / English tables | 10/18 Chinese and 3/8 English trials beat the previous v2 selector by at least 3%. Among five new independently written articles per language, Chinese totals fell 4,010 → 3,616, while English totals moved 2,645 → 2,640 with no 3% win. |
+
+**v4 writer.** Both languages now have 1,024 immutable, hand-authored entries. The 64 shortest IDs cost one byte before Brotli; other IDs cost two. The worker bundles the tables locally and starts the optional phrase trial only within the existing processing budget. Retire new v3 phrase generation but keep both v3 readers unchanged. No user data or dictionary is sent to a backend. The share worker itself grows from 8,208 to 15,350 Brotli bytes (+7,142), with no dictionary download on a normal page load.
+
+On earlier validation fixtures (plain Brotli → 64-entry v3 → 1,024-entry v4, fragment characters), Chinese prose 1,665 → 1,554 → 1,283; bilingual prose 2,761 → 2,626 → 2,455; an English technical Markdown sample 508 → 487 → 470; installation instructions 495 → 450 → 411. A general English article 953 → 939 → 948 falls back to 953 under the 3% rule. On 12 newly authored blind prose fixtures, comparing the v2 selector → old adaptive v3 → final v4 selector, cumulative fragment lengths were 4,010 → 3,616 → 3,359 in five Chinese samples (−7.11% vs v3), and 1,328 → 1,283 → 1,211 in two mixed samples (−5.61% vs v3). All seven select v4. None of the five blind English samples clears the threshold (2,645 → 2,640 → 2,645); technical Markdown can still qualify, as shown above. A traditional-Chinese notes fixture favors the old table by 14 characters (826 vs 840). A strict-gate trade-off: an independent 181-line SHA-256 fixture had a 7,787-character old link, but the new encoder selects the 8,021-character fallback and refuses to emit it, because its former saving is below 3%. A previously generated link still decodes.
+
+Run the tracked optional round-trip benchmark with `JSONT_SHARE_ABLATION=1 npm run test:unit -- tests/unit/share-v3.test.ts --disableConsoleIntercept`. The original run exercised 26 cases; the current suite includes two more. It records fragment lengths at each step and rejects any selected advanced result below the applicable threshold. Golden hashes, fixed dictionary data, expansion checks, and fresh browser contexts cover both v4 modes and legacy links.
+
+The independent integrated run restored 64/64 documents; 58 could be encoded within the fragment cap and all 58 previous fragments reopened. Selection counts: plain 19, decimal delta 6, UTF-16LE 5, v3 token lanes 19, v4 Chinese 12, v4 English 3. Compared with the old encoder, 16 lengths fell, 41 were unchanged, and 7 rose after marginal options were filtered. This measures representative cases, including high-entropy controls; it does not claim monotonic improvement or a fixed compression factor for all inputs.
+
+### 2026-12-15 simplifying the writer: marginal value by family
+
+**Decision.** Remove UTF-16LE from new generation. Keep both v2 wide readers, including the restored UTF-8 limit. Leave the decimal predictor unchanged. Reuse the 1,024-entry Chinese v4 table for valid, CJK-heavy JSON: `#s=v4.j.` has the same payload as `#s=v4.c.` but selects validated JSON, not a plain-text viewer. Skip the JSON dictionary trial unless UTF-8 bytes exceed twice the number of JavaScript code units and Han characters are present. No new codebook, extra unconditionally attempted codec, dependency, cap change or service. In numeric tables without separate two-digit measurement fields, leave two-digit runs inline on the non-delta path. Encoding each as a marker plus a lane byte costs two bytes either way; retaining timestamp punctuation with its fields can help Brotli find repeating patterns.
+
+**Method.** Reuse the same 64 synthetic/independently authored fixtures from the preceding threshold pass, not production data. The baseline here is that four-family writer, not the earlier 64-word v3 commit. For each family, disable only its generation, rerun the selector and average `100 × (without − with) / without` over all 64 documents, including zeros. Freeze the selection clock in the offline comparison to isolate policy from CPU scheduling; keep the normal browser time budget. Recompute token input when delta is omitted and recalculate the 3% tier gate when a fallback is omitted. Marginals overlap and cannot be added. Sizes count the whole fragment including header and Base64URL, not the identical site origin. Totals below include the six rejected candidates as measured lengths, not usable URLs.
+
+| Family omitted | Mean benefit of enabling it | Shorter documents | Characters without family | Within 8,000 without family |
+| --- | ---: | ---: | ---: | ---: |
+| Contextual decimal delta | 6.2025% | 10 | 347,369 | 57 |
+| Decimal pairs and hex/UUID lanes | 4.5537% | 19 | 348,280 | 56 |
+| Chinese and English v4 tables together | 3.7180% | 15 | 328,169 | 58 |
+| UTF-16LE | 0.3491% | 5 | 326,462 | 58 |
+
+**Results.** Before → just remove wide → final: all 64 total 326,013 → 326,462 → 325,798 characters; the same 58 below the cap total 114,861 → 115,310 → 114,646. The two changes after removal recover 664 characters in aggregate, exceeding the loss of 449 by 215. Two inputs improved, 58 stayed equal, four grew. On an equal-weight basis the final fragments grew by 0.03125% on average versus the original four-family selector. Total quality-11 calls dropped from 166 → 152 → 153 (−7.83% vs original; at most four per input). No second token trial was added. This is a call count, not a wall-time speedup. The Brotli-compressed lazy worker is 15,398 bytes (+48 vs the previous v4 build).
+
+| Input | Before | Remove wide | Final |
+| --- | ---: | ---: | ---: |
+| Numbered Chinese notes | 3,808 | 3,895 | 3,895 |
+| Chinese Markdown | 2,757 | 2,935 | 2,935 |
+| Factory notes | 1,776 | 1,830 | 1,830 |
+| Factory notes in JSON | 1,875 | 1,961 | 1,862 |
+| Japanese notes | 612 | 656 | 656 |
+| **Five original wide winners** | **10,828** | **11,277** | **11,178** |
+| Separate sensor CSV | 3,471 | 3,471 | 2,906 |
+
+Only 99 of 449 characters (22.05%) were recovered on the five inputs that previously selected the retired mode. The other 565 characters came from a separate CSV input. Links already made with the wide modes remain readable. Repeating the ablation on the three remaining families gave 6.2025% for delta, 4.7967% for lanes and 4.2778% for dictionaries.
+
+A separate sensitivity check on 24 generated numeric tables (three sizes, eight signal patterns) found 5 shorter, 19 unchanged, none longer, totaling 54,375 → 53,697 characters. These probes informed the pair heuristic, so they are not blind validation. The 64-input offline review kit, source checksums, pre/post matrices and commands are in the implementer's ignored `output/codec-qa/marginal/`. The tracked 28-case opt-in test is a smaller regression suite, not that 64-input matrix.
+
+All 64 selected packets matched the original source after bounded decoding. The 58 old links that had been valid also opened with the revised reader; all 6 over-cap packets remained blocked for new sharing. The independent stress check verified 2,048 dictionary IDs, 400 mixed Unicode round trips and five additional old links near the cap. The application still rejects regenerating those five sub-3% links under the existing admission rule.
+
+**F11 verification.** Node 24.24.0, Chromium 158.0.8127.0. `npm run typecheck`, `npm run build`, `npm run test:unit -- --maxWorkers=1` (41/41), `JSONT_SHARE_ABLATION=1 npm run test:unit -- tests/unit/share-v3.test.ts --disableConsoleIntercept` (7/7, including 28 synthetic inputs), and `CHROMIUM_PATH=/tmp/chromium npm run test:e2e` (48/48) passed. The first unit run alongside Chromium and the independent CPU-heavy matrix exceeded the existing 20-second benchmark timeout. The isolated full unit rerun passed without changing test timeouts or app deadlines. Browser coverage includes opening both retired v2 wide modes and downloading v4 Chinese JSON byte for byte in a fresh context. See ignored `output/playwright-results.json` and `output/browser-budget.json`. No commit, deployment or infrastructure changes.

@@ -1,11 +1,13 @@
 import type { BrotliWasmType } from 'brotli-wasm'
 import { parse, utf8 } from '../json/syntax'
-import { packPhrases, unpackPhrases } from './share-dictionary'
+import { unpackPhrases } from './share-dictionary'
+import { packLargePhrases, unpackLargePhrases } from './share-dictionary-v4'
 import { packTokens, unpackTokens } from './share-tokens'
 import {
   EXPANDED,
   fragmentLength,
   MALFORMED,
+  meetsShareSavings,
   SHARE_MAX_BYTES,
   TOO_LARGE,
   type ShareMode,
@@ -45,18 +47,9 @@ export function decimalDelta(input: Uint8Array, inverse = false) {
   return out
 }
 
-function utf16le(source: string) {
-  const bytes = new Uint8Array(2 * source.length)
-  for (let i = 0; i < source.length; i++) {
-    const unit = source.charCodeAt(i)
-    bytes[2 * i] = unit & 255
-    bytes[2 * i + 1] = unit >> 8
-  }
-  return bytes
-}
-
-// Compare final URL lengths (including the mode), keeping the old encoding
-// on ties. Never minify, serialize a parsed value or wrap the user's text.
+// Compare complete URL fragments. A new transform must save at least 3% over
+// its eligible fallback. Within a tier, pick the shortest eligible candidate.
+// Never minify, serialize a parsed value or wrap the user's text.
 export function packShare(source: string, codec: BrotliWasmType): SharePacket {
   if (!source.length) throw Error('请先输入要分享的内容。')
   if (source.length > SHARE_MAX_BYTES) throw Error(TOO_LARGE)
@@ -68,9 +61,11 @@ export function packShare(source: string, codec: BrotliWasmType): SharePacket {
   const json = parse(source).kind === 'valid'
   const compress = (input: Uint8Array) => codec.compress(input, { quality: 11 })
   let best: SharePacket = { mode: json ? 'json' : 'text', bytes: compress(raw) }
+  let baseline = fragmentLength(best.bytes, best.mode)
   const consider = (input: Uint8Array, mode: ShareMode) => {
     const bytes = compress(input)
-    if (fragmentLength(bytes, mode) < fragmentLength(best.bytes, best.mode))
+    const length = fragmentLength(bytes, mode)
+    if (meetsShareSavings(length, baseline) && length < fragmentLength(best.bytes, best.mode))
       best = { mode, bytes }
   }
   let tokenSource: Uint8Array = raw
@@ -82,19 +77,20 @@ export function packShare(source: string, codec: BrotliWasmType): SharePacket {
       if (best.mode === mode) tokenSource = delta
     }
   }
-  if (2 * source.length < raw.length)
-    consider(utf16le(source), json ? 'jsonWide' : 'textWide')
-  // At most one additional high-quality pass. Keep the best v1/v2 result
-  // if the device is slow or the optional Brotli call cannot complete.
+  baseline = fragmentLength(best.bytes, best.mode)
+  // Each optional pass has the same incremental savings floor. Stop starting
+  // new passes after two seconds to leave margin for the worker's watchdog.
   if (performance.now() - started < 2000) {
-    const packed = packTokens(tokenSource, tokenSource !== raw)
-    const phrases = !packed && !json ? packPhrases(source, raw.length) : undefined
     try {
+      const packed = packTokens(tokenSource, tokenSource !== raw)
       if (packed) consider(packed, json ? 'jsonTokens' : 'textTokens')
-      else if (phrases) consider(phrases.bytes, phrases.mode)
-    } catch {
-      return best
-    }
+    } catch { /* Keep the previously verified fallback. */ }
+  }
+  if (performance.now() - started < 2000) {
+    try {
+      const phrases = packLargePhrases(source, raw.length, json)
+      if (phrases) consider(phrases.bytes, phrases.mode)
+    } catch { /* Keep the previously verified fallback. */ }
   }
   return best
 }
@@ -138,6 +134,8 @@ export function unpackShare({ mode, bytes }: SharePacket, codec: BrotliWasmType)
     delta = tokens.delta
   } else if (mode === 'textChinese' || mode === 'textEnglish') {
     data = unpackPhrases(data, mode)
+  } else if (mode === 'textChinese1k' || mode === 'textEnglish1k' || mode === 'jsonChinese1k') {
+    data = unpackLargePhrases(data, mode)
   }
   let source: string
   try {

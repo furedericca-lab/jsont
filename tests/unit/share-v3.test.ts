@@ -71,6 +71,21 @@ it('keeps raw lexical forms, marker collisions and context changes reversible', 
   }
 })
 
+it('keeps timestamp pairs inline only in plain numeric rows without two-digit fields', () => {
+  const rows = (field: string) => Buffer.from(Array.from({ length: 20 }, (_, i) =>
+    `${1000 + i},2026-02-03T06:12:39.123Z,${field}\r\n`).join(''))
+  for (const [value, inline] of [['193', true], ['19', false], ['-19', false]] as const) {
+    const input = rows(value)
+    const packed = packTokens(input, false)!
+    // 0xf5 is the width-2 marker. No decimal lane value can equal this byte.
+    expect(packed.includes(0xf5)).toBe(!inline)
+    expect(input.equals(unpackTokens(packed).bytes)).toBe(true)
+    const delta = packTokens(decimalDelta(input), true)!
+    expect(delta.includes(0xf5)).toBe(true)
+    expect(input.equals(decimalDelta(unpackTokens(delta).bytes, true))).toBe(true)
+  }
+})
+
 it('rejects invalid stream boundaries, bad digits, incomplete UTF-8 and expansion', () => {
   for (const body of [
     [], [0, 0, 0, 0], [255, 255, 255, 255, 0xff, 0],
@@ -97,6 +112,20 @@ it('rejects invalid stream boundaries, bad digits, incomplete UTF-8 and expansio
 
 // Independent pre-v3 baseline: keep the shortest UTF-8, decimal delta or
 // eligible UTF-16LE representation, counting the complete versioned fragment.
+it('keeps legacy readability when a sub-3% win just crosses the URL limit', () => {
+  const source = Array.from({ length: 181 }, (_, i) =>
+    createHash('sha256').update('fixture-ablation-v1-' + (i + 5633)).digest('hex'),
+  ).join('\n')
+  const raw = Buffer.from(source)
+  const old = packTokens(decimalDelta(raw), true)!
+  const oldLink = encodeFragment(codec.compress(old, { quality: 11 }), 'textTokens')
+  expect(oldLink).toHaveLength(7787)
+  expect(unpackShare(decodeFragment(oldLink), codec)).toBe(source)
+  const selected = packShare(source, codec)
+  expect(fragmentLength(selected.bytes, selected.mode)).toBe(8021)
+  expect(() => encodeFragment(selected.bytes, selected.mode)).toThrow('8,000')
+})
+
 function previous(source: string) {
   const raw = Buffer.from(source)
   const json = parse(source).kind === 'valid'
@@ -111,7 +140,7 @@ function previous(source: string) {
 }
 
 // JSONT_SHARE_BENCH=1 npm run test:unit -- tests/unit/share-v3.test.ts --disableConsoleIntercept
-it('compares against the complete v2 selector on records, prose and entropy controls', () => {
+it('compares the current selector against unfiltered v2 and keeps exact source', () => {
   const results = []
   for (const [name, source] of Object.entries(shareExamples())) {
     const start = performance.now()
@@ -120,9 +149,11 @@ it('compares against the complete v2 selector on records, prose and entropy cont
     const packet = packShare(source, codec)
     const end = performance.now()
     const after = fragmentLength(packet.bytes, packet.mode)
-    expect(after).toBeLessThanOrEqual(before)
-    if (['scene', 'crud', 'log', 'zh', 'mixed', 'install'].includes(name))
-      expect(after).toBeLessThan(before)
+    // v2 would emit even a one-character improvement. Removing those
+    // marginal variants can return a slightly longer, simpler fragment.
+    expect(after * 97).toBeLessThanOrEqual(before * 100)
+    if (['scene', 'crud', 'log'].includes(name))
+      expect(after * 100).toBeLessThanOrEqual(before * 97)
     if (name === 'ids') {
       expect(before).toBeGreaterThan(HASH_MAX)
       expect(after).toBeLessThanOrEqual(HASH_MAX)
@@ -139,3 +170,10 @@ it('compares against the complete v2 selector on records, prose and entropy cont
   }
   if (process.env.JSONT_SHARE_BENCH) console.table(results)
 }, 30000)
+
+// JSONT_SHARE_ABLATION=1 npm run test:unit -- tests/unit/share-v3.test.ts --disableConsoleIntercept
+if (process.env.JSONT_SHARE_ABLATION === '1')
+  it('reports complete fragment lengths by method and checks exact decoding', async () => {
+    const { compareShareMethods } = await import('./share-ablation')
+    compareShareMethods()
+  }, 90000)

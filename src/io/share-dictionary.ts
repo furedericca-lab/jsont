@@ -12,15 +12,15 @@ function dictionary(words: string[]) {
   })
   for (const list of index.values())
     list.sort((a, b) => b.word.length - a.word.length)
-  return { index, bytes: words.map((word) => encoder.encode(word)) }
+  return index
 }
 
 const tables = {
-  textChinese: dictionary([
+  textChinese: [
     ...'，。的了是在和有一不、：个这为中到来用对时可以要能将上出后我需下作发同也把请于们成分',
     ...'一个 我们 需要 可以 这个 用户 数据 文件 使用 时间 进行 设置 通过 如果 可能 系统 之后 已经 没有 其他 一些 如何'.split(' '),
-  ]),
-  textEnglish: dictionary([
+  ],
+  textEnglish: [
     '## Installation\n', '## Getting started\n', '## Configuration\n',
     '## Usage\n', '## License\n', '### Troubleshooting\n', '\n\n## ',
     '\n\n### ', '\n```\n\n', '```bash\n', '```sh\n', '```json\n',
@@ -36,13 +36,15 @@ const tables = {
     'the development ', 'the repository ', 'the documentation ', 'the request ',
     'the response ', 'the local ', 'the source ', 'the new ', 'the version ',
     'the value ', 'the name ', 'of the ', 'in the ',
-  ]),
+  ],
 }
 
+// Reproduce the old encoder for compatibility fixtures and ablation only.
+// The production writer no longer imports this function.
 export function packPhrases(source: string, size: number) {
   if (size < 64) return
   const mode = /[\u4e00-\u9fff]/u.test(source) ? 'textChinese' : 'textEnglish'
-  const { index } = tables[mode]
+  const index = dictionary(tables[mode])
   const out = new Uint8Array(size)
   let pos = 0, written = 0
   function literal(end: number) {
@@ -66,7 +68,7 @@ export function packPhrases(source: string, size: number) {
 // A UTF-8 continuation byte cannot start a scalar. At scalar boundaries
 // 0x80..0xbf therefore index the selected dictionary without escaping literals.
 export function unpackPhrases(packed: Uint8Array, mode: keyof typeof tables) {
-  const { bytes } = tables[mode]
+  const bytes = tables[mode].map((word) => encoder.encode(word))
   const out = new Uint8Array(SHARE_MAX_BYTES)
   let written = 0
   for (let i = 0; i < packed.length; ) {

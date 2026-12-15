@@ -19,8 +19,14 @@ export function packTokens(input: Uint8Array, delta: boolean) {
   // A single-byte view keeps regex indices equal to byte offsets. Only
   // ASCII tokens are read from it. Non-ASCII text comes from input verbatim.
   const view = new TextDecoder('latin1').decode(input)
+  // A two-digit tag plus its lane byte costs as much as the literal. In
+  // numeric time series, leave timestamp pairs next to their punctuation
+  // unless the rows also have separate two-digit measurement fields.
+  const inlinePairs = !delta && /^[0-9T Z:.,;\t\r\n+-]+$/.test(view) &&
+    !/[,;\t][+-]?\d{2}(?=[,;\s]|$)/.test(view)
   for (const match of view.matchAll(tokens)) {
     const s = match[0]
+    if (inlinePairs && s.length === 2) continue
     body.set(input.subarray(pos, match.index), written)
     written += match.index - pos
     pos = match.index + s.length

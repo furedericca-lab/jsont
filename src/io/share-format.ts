@@ -5,8 +5,9 @@ export const EXPANDED = '分享内容超过 128 KiB。请改用文件传递。'
 export const MALFORMED = '分享链接已损坏或内容不完整。'
 
 // The original v1 is strictly Brotli JSON. v2 carries a kind (j/t) and
-// reversible byte transform (u: UTF-8, d: decimal delta, w: UTF-16LE).
+// reversible byte transform (u: UTF-8, d: decimal delta, w: UTF-16LE read only).
 // v3 packs decimal and hex token streams or uses a frozen phrase table.
+// v4.j shares v4.c's codebook but restores a validated JSON document.
 const prefixes = {
   json: '#s=v1.',
   text: '#s=v2.tu.',
@@ -18,6 +19,9 @@ const prefixes = {
   textTokens: '#s=v3.t.',
   textChinese: '#s=v3.c.',
   textEnglish: '#s=v3.e.',
+  textChinese1k: '#s=v4.c.',
+  textEnglish1k: '#s=v4.e.',
+  jsonChinese1k: '#s=v4.j.',
 } as const
 export type ShareMode = keyof typeof prefixes
 export type SharePacket = { bytes: Uint8Array; mode: ShareMode }
@@ -29,6 +33,11 @@ const modeOf = (hash: string) => modes.find((mode) => hash.startsWith(prefixes[m
 export const isTextFragment = (hash: string) => modeOf(hash)?.startsWith('text') ?? false
 export const fragmentLength = (bytes: Uint8Array, mode: ShareMode) =>
   prefixes[mode].length + Math.ceil((bytes.length * 4) / 3)
+
+// Compare the serialized fragment, not the intermediate byte stream. Integer
+// arithmetic makes exactly 3% inclusive regardless of floating-point rounding.
+export const meetsShareSavings = (candidate: number, baseline: number) =>
+  candidate * 100 <= baseline * 97
 
 export function encodeFragment(bytes: Uint8Array, mode: ShareMode = 'json') {
   if (fragmentLength(bytes, mode) > HASH_MAX)

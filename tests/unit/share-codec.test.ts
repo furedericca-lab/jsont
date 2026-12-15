@@ -14,6 +14,7 @@ import {
   HASH_MAX,
   isTextFragment,
   MALFORMED,
+  meetsShareSavings,
   SHARE_MAX_BYTES,
   type ShareMode,
 } from '../../src/io/share-format'
@@ -32,6 +33,13 @@ function random() {
 }
 
 describe('share transport', () => {
+  it('requires a full three percent of the complete reference fragment', () => {
+    expect(meetsShareSavings(194, 200)).toBe(true)
+    expect(meetsShareSavings(195, 200)).toBe(false)
+    expect(meetsShareSavings(49, 50)).toBe(false)
+    expect(meetsShareSavings(48, 50)).toBe(true)
+  })
+
   it('inverts borrow, carry, changing widths, non-ASCII contexts and very long runs', () => {
     const sample = bytes('id=9id=10id=11id=0id=001id=992id=000')
     const delta = decimalDelta(sample)
