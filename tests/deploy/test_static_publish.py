@@ -9,6 +9,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
+import deploy_seoul
 import static_publish as publish
 
 
@@ -70,6 +71,20 @@ class PublishTests(unittest.TestCase):
         self.assertTrue((self.site / ASSET).exists())
         self.assertFalse((self.site / (publish.BR + "index.html")).exists())
         self.assertEqual((self.site / (publish.BR + "embed/index.html")).read_bytes(), b"old compressed embed")
+
+    def test_release_deflates_originals_without_changing_published_bytes(self):
+        old = make_bundle({ASSET: b"synthetic javascript;\n" * 4096})
+        meta, files = publish.bundle(old, publish.digest(old))
+        data, manifest, _ = deploy_seoul.package(meta["commit"], files)
+        self.assertEqual(manifest, meta)
+        self.assertEqual(publish.bundle(data, publish.digest(data)), (meta, files))
+        self.assertLess(len(data), len(old))
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            self.assertEqual(archive.getinfo(ASSET).compress_type, zipfile.ZIP_DEFLATED)
+            self.assertEqual(archive.getinfo(publish.BR + ASSET).compress_type, zipfile.ZIP_STORED)
+        self.assertEqual(self.apply(data)["phase"], "published")
+        self.assertEqual((self.site / ASSET).read_bytes(), files[ASSET])
+        self.assertEqual((self.site / (publish.BR + ASSET)).read_bytes(), files[publish.BR + ASSET])
 
     def test_bad_bundle_and_traversal_fail_before_writing(self):
         with self.assertRaisesRegex(ValueError, "Archive checksum"):

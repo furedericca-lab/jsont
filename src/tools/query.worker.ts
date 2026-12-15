@@ -1,3 +1,4 @@
+import jqWasmURL from 'jq-wasm/jq.wasm?url'
 import type { JSONValue } from '@jmespath-community/jmespath'
 import { preflightNumeric, requireJson, utf8 } from '../json/syntax'
 import { format } from '../json/format'
@@ -43,18 +44,8 @@ type Run = (source: string, query: string) => string
 async function prepare(engine: Job['engine']): Promise<Run> {
   if (engine === 'Schema') return (await import('./schema')).validateSchema
   if (engine === 'JS Function') {
-    const [
-      { newQuickJSWASMModuleFromVariant, newVariant },
-      { default: release },
-      { default: wasmLocation },
-    ] = await Promise.all([
-      import('quickjs-emscripten-core'),
-      import('@jitl/quickjs-wasmfile-release-sync'),
-      import('@jitl/quickjs-wasmfile-release-sync/wasm?url'),
-    ])
-    const module = await newQuickJSWASMModuleFromVariant(
-      newVariant(release, { wasmLocation }),
-    )
+    const { loadQuickJS } = await import('./quickjs')
+    const module = await loadQuickJS()
     return (source, query) => {
       const vm = module.newContext()
       vm.runtime.setMemoryLimit(48 * 1024 * 1024)
@@ -91,11 +82,8 @@ async function prepare(engine: Job['engine']): Promise<Run> {
     }
   }
   if (engine === 'JQ Cmd') {
-    const [{ loadJq }, { default: wasmURL }] = await Promise.all([
-      import('jq-wasm'),
-      import('jq-wasm/jq.wasm?url'),
-    ])
-    const jq = await loadJq({ wasmURL })
+    const { loadJq } = await import('jq-wasm')
+    const jq = await loadJq({ wasmURL: jqWasmURL })
     return (source, query) => {
       const result = jq.raw(source, query, ['-c'])
       if (result.exitCode !== 0)
