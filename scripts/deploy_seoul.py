@@ -38,12 +38,20 @@ def build(revision):
         notices(work, root)
         sp.run(["node", str(work / "scripts/precompress.mjs"), str(root)], cwd=work, check=True)
         files = {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+    return package(sha, files)
+
+
+def package(sha, files):
     manifest = {"schema": 1, "commit": sha, "files": {n: digest(b) for n, b in files.items()}}
     result = io.BytesIO()
     with zipfile.ZipFile(result, "w") as archive:
-        archive.writestr(zipfile.ZipInfo("manifest.json"), json.dumps(manifest, sort_keys=True).encode())
+        archive.writestr(zipfile.ZipInfo("manifest.json"), json.dumps(manifest, sort_keys=True).encode(),
+                         compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
         for name, data in files.items():
-            archive.writestr(zipfile.ZipInfo(name), data)
+            # HTTP Brotli siblings are already compressed. Deflate originals
+            # only for transfer; the manifest still hashes the exact files.
+            method = zipfile.ZIP_STORED if name.startswith(BR) else zipfile.ZIP_DEFLATED
+            archive.writestr(zipfile.ZipInfo(name), data, compress_type=method, compresslevel=9)
     data = result.getvalue()
     bundle(data, digest(data))
     return data, manifest, files

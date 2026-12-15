@@ -1,11 +1,62 @@
 import { useEffect, useRef } from 'react'
-import { basicSetup } from 'codemirror'
+import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { history, defaultKeymap, historyKeymap } from '@codemirror/commands'
+import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { Annotation, Compartment, EditorState } from '@codemirror/state'
-import { EditorView } from '@codemirror/view'
+import {
+  EditorView,
+  crosshairCursor,
+  drawSelection,
+  dropCursor,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+  rectangularSelection,
+} from '@codemirror/view'
 import { json } from '@codemirror/lang-json'
-import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
+import {
+  HighlightStyle,
+  bracketMatching,
+  defaultHighlightStyle,
+  foldGutter,
+  foldKeymap,
+  indentOnInput,
+  syntaxHighlighting,
+} from '@codemirror/language'
 import { tags } from '@lezer/highlight'
-import { setDiagnostics } from '@codemirror/lint'
+import { lintKeymap, setDiagnostics } from '@codemirror/lint'
+
+// Neither the JSON language nor plain-text mode supplies a completion source.
+// Keep pairing and editing commands without loading the unused suggestion UI.
+const editorSetup = [
+  lineNumbers(),
+  highlightActiveLineGutter(),
+  highlightSpecialChars(),
+  history(),
+  foldGutter(),
+  drawSelection(),
+  dropCursor(),
+  EditorState.allowMultipleSelections.of(true),
+  indentOnInput(),
+  syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+  bracketMatching(),
+  closeBrackets(),
+  rectangularSelection(),
+  crosshairCursor(),
+  highlightActiveLine(),
+  highlightSelectionMatches(),
+  keymap.of([
+    ...closeBracketsKeymap,
+    ...defaultKeymap,
+    ...searchKeymap,
+    ...historyKeymap,
+    ...foldKeymap,
+    ...lintKeymap,
+  ]),
+]
+
 const highlighting = syntaxHighlighting(
   HighlightStyle.define([
     { tag: tags.propertyName, color: 'var(--key)' },
@@ -99,7 +150,7 @@ export default function TextEditor({
       state: EditorState.create({
         doc: source,
         extensions: [
-          basicSetup,
+          editorSetup,
           phrases,
           syntax.current.of(language(plainText)),
           theme.current.of(colors(dark)),

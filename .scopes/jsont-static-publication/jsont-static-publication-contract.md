@@ -58,3 +58,8 @@ A real production publication is a separate acceptance step. Old asset retention
 - The Seoul read-only preflight matched both on-disk entrypoints to public TLS responses. A read-only SFTP download verified path mapping and the homepage hash. Public Brotli preference, gzip fallback and the internal-variant 404 also passed.
 - Regression tests cover publication, rollback, interrupted replacement, immutable asset collisions, bad checksums, invalid archive paths, path redirection and drift.
 - No production publication, commit or push was performed as part of this implementation.
+
+### 2026-12-15 — Local release size check
+
+- Holding the 56 files and manifest from the `f062995` baseline constant, replacing ZIP storage with level-9 DEFLATE for the manifest and originals reduced the archive from 4,654,117 to 2,525,244 bytes (45.74%). The Brotli variants were stored as-is. Both packages passed the existing validator and yielded identical file maps, including the notices. This saving applies to the operator's upload only.
+- The isolated editor and query-loader build produced 50 release files: 4,611,512 bytes in a stored ZIP or 2,505,824 bytes with the same optimization. These comparisons used a fixed commit field for sizing, not a release revision. All nine publisher tests passed locally, including extraction and application in a temporary directory. No live host was contacted or changed.
