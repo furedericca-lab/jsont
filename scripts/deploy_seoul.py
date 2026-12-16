@@ -13,7 +13,7 @@ import uuid
 import zipfile
 import zlib
 
-from static_publish import BR, ENTRIES, TX, bundle, digest, require
+from static_publish import BR, ENTRIES, FERRON, TX, bundle, digest, require
 
 
 REPO = Path(__file__).resolve().parent.parent
@@ -23,7 +23,7 @@ STORAGE = "C:/ProgramData/SeoulDoH/rollback"
 CONF = "C:/ProgramData/SeoulDoH/nginx.conf"
 
 
-def build(revision):
+def build(revision, profile=None):
     require(re.fullmatch(r"[0-9a-f]{40}", revision or ""), "Use a full Git commit SHA.")
     sha = sp.check_output(["git", "rev-parse", "--verify", revision + "^{commit}"], cwd=REPO, text=True).strip()
     require(sha == revision, "The revision must be a commit, not a tag object.")
@@ -38,11 +38,15 @@ def build(revision):
         notices(work, root)
         sp.run(["node", str(work / "scripts/precompress.mjs"), str(root)], cwd=work, check=True)
         files = {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
-    return package(sha, files)
+    return package(sha, files, profile)
 
 
-def package(sha, files):
+def package(sha, files, profile=None):
+    if profile == FERRON:
+        files = {n: b for n, b in files.items() if not n.startswith(BR)}
     manifest = {"schema": 1, "commit": sha, "files": {n: digest(b) for n, b in files.items()}}
+    if profile == FERRON:
+        manifest["layout"] = FERRON
     result = io.BytesIO()
     with zipfile.ZipFile(result, "w") as archive:
         archive.writestr(zipfile.ZipInfo("manifest.json"), json.dumps(manifest, sort_keys=True).encode(),
@@ -124,6 +128,10 @@ def upload(a, tx, path):
 
 
 def public_curl(a):
+    if a.public_proxy:
+        require(a.profile == FERRON and not a.resolve_ip, "Public proxy requires Ferron and normal public DNS.")
+        return ["curl", "--noproxy", "", "--proxy", "http://127.0.0.1:17890",
+                "--max-time", "12", "--connect-timeout", "5", "-sS"]
     host = a.url.removeprefix("https://")
     ip = a.resolve_ip
     if not ip and a.url == SEOUL:
@@ -143,8 +151,11 @@ def public_curl(a):
 def get(a, curl, path, encoding="identity", status=200):
     with tempfile.TemporaryDirectory(prefix="jsont-http-") as d:
         headers, body = Path(d) / "headers", Path(d) / "body"
+        url = a.url + path
+        if a.profile == FERRON and getattr(a, "fresh", False):
+            url += "?jsont_verify=" + uuid.uuid4().hex
         r = sp.run([*curl, "--compressed", "-D", str(headers), "-o", str(body), "-w", "%{http_code}",
-                    "-H", f"Accept-Encoding: {encoding}", a.url + path], capture_output=True, text=True)
+                    "-H", f"Accept-Encoding: {encoding}", url], capture_output=True, text=True)
         require(r.returncode == 0 and r.stdout == str(status), f"Public HTTPS check failed: {path} ({encoding}).")
         codings = re.findall(r"(?im)^content-encoding:\s*([^\r\n]+)", headers.read_text(encoding="latin-1"))
         expected = {"identity": [], "br, gzip": ["br"], "gzip": ["gzip"]}[encoding]
@@ -160,14 +171,20 @@ def public_entries(a, curl, hashes):
 
 def make_parser():
     p = argparse.ArgumentParser(description="Build and publish a pinned JSONT commit with a verified rollback.")
-    p.add_argument("action", choices=("build", "preflight", "deploy", "status", "rollback"))
+    p.add_argument("action", choices=("build", "verify", "preflight", "deploy", "status", "rollback"))
     p.add_argument("--commit")
     p.add_argument("--output", type=Path, help="New ZIP file for the build command")
+    p.add_argument("--archive", type=Path, help="Verified staged ZIP for public Ferron acceptance")
+    p.add_argument("--sha256", help="SHA-256 of the staged ZIP")
+    p.add_argument("--fresh", action="store_true", help="Bypass old edge cache during origin cutover acceptance")
     p.add_argument("--tx")
     p.add_argument("--apply", action="store_true")
     p.add_argument("--target", default="managed:seoul")
-    p.add_argument("--site-root", default=TARGET_ROOT)
-    p.add_argument("--transactions", default=STORAGE)
+    p.add_argument("--profile", choices=(FERRON, "legacy-nginx", "custom"))
+    p.add_argument("--site-root")
+    p.add_argument("--transactions")
+    p.add_argument("--spica-public-proxy", dest="public_proxy", action="store_true",
+                   help="Use Spica's existing loopback proxy for verified public HTTPS")
     p.add_argument("--nginx-conf", help="Optional target-side check of the Nginx static root")
     p.add_argument("--remote-python", choices=("python", "python3"), default="python")
     p.add_argument("--url", default=SEOUL)
@@ -185,18 +202,40 @@ def main():
         p.error("status and rollback require a valid --tx")
     if a.action in ("build", "deploy") and not re.fullmatch(r"[0-9a-f]{40}", a.commit or ""):
         p.error("build and deploy require a full --commit SHA")
+    a.profile = a.profile or (FERRON if a.target == "managed:seoul" else "custom")
+    if a.profile == FERRON:
+        require(a.target == "managed:seoul" and a.url == SEOUL and not a.nginx_conf,
+                "The Ferron profile requires the saved Seoul endpoint and public name.")
+        require(a.action in ("build", "verify"), "Use ferron_windows_release.py for Seoul Ferron release operations.")
+    else:
+        a.site_root, a.transactions = a.site_root or TARGET_ROOT, a.transactions or STORAGE
+        if a.profile == "legacy-nginx":
+            a.nginx_conf = a.nginx_conf or CONF
     if a.action == "build":
         require(a.output is not None and not a.output.exists(), "Provide a new --output ZIP path.")
-        archive, meta, _ = build(a.commit)
+        archive, meta, _ = build(a.commit, a.profile)
         with a.output.open("xb") as f:
             f.write(archive)
         print(json.dumps({"commit": meta["commit"], "sha256": digest(archive), "files": len(meta["files"])}))
         return
 
+    if a.action == "verify":
+        require(a.profile == FERRON and a.archive is not None and
+                re.fullmatch(r"[0-9a-f]{64}", a.sha256 or ""), "Ferron verification needs the staged ZIP and its SHA-256.")
+        meta, files = bundle(a.archive.read_bytes(), a.sha256)
+        require(meta.get("layout") == FERRON, "Expected a Ferron originals-only ZIP.")
+        curl = public_curl(a)
+        public_entries(a, curl, meta["files"])
+        n = max((n for n in files if n.startswith("assets/") and n.endswith(".js")), key=lambda n: len(files[n]))
+        for encoding in ("br, gzip", "gzip"):
+            require(get(a, curl, "/" + n, encoding) == meta["files"][n], "Public compressed asset hash differs.")
+        get(a, curl, "/" + BR + n, status=404)
+        get(a, curl, "/dns-query", status=404)
+        print(json.dumps({"commit": meta["commit"], "phase": "public-verified", "cache_bypass": a.fresh}))
+        return
+
     operator_path(a.site_root)
     operator_path(a.transactions)
-    if a.nginx_conf is None and a.target == "managed:seoul":
-        a.nginx_conf = CONF
     if a.nginx_conf:
         operator_path(a.nginx_conf)
     require(re.fullmatch(r"https://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", a.url), "Use an HTTPS origin with no path or port.")
@@ -216,7 +255,7 @@ def main():
     if a.action == "preflight":
         print(json.dumps(baseline))
         return
-    archive, meta, files = build(a.commit)
+    archive, meta, files = build(a.commit, a.profile)
     tx = "jsont-" + uuid.uuid4().hex
     print(f"Transaction: {tx}", flush=True)
     remote(a, "reserve", tx)
@@ -233,7 +272,7 @@ def main():
         raise ValueError(f"{e} Inspect transaction with status --tx {tx} before retrying.") from e
     try:
         public_entries(a, curl, meta["files"])
-        if a.url == SEOUL or a.expect_compression:
+        if a.profile == "legacy-nginx" or a.expect_compression:
             n = max((n for n in files if n.endswith(".js") and BR + n in files and n.startswith("assets/")),
                     key=lambda n: len(files[n]))
             for encoding in ("br, gzip", "gzip"):

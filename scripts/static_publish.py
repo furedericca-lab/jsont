@@ -13,6 +13,7 @@ import zipfile
 
 
 BR = "__jsont_brotli/"
+FERRON = "ferron-dynamic"
 ENTRIES = {"index.html", "embed/index.html"}
 MUTABLE = ENTRIES | {
     "third-party-notices.txt", "licenses/MPL-2.0.txt",
@@ -110,7 +111,11 @@ def bundle(data, expected):
                 MUTABLE <= set(hashes), "Release file list does not match the manifest.")
         require(all(allowed(n) and (not n.startswith(BR) or n.removeprefix(BR) in hashes)
                     for n in hashes), "Unexpected release path or orphan Brotli file.")
-        require(any(n.startswith(BR + "assets/") for n in hashes), "Missing Brotli assets.")
+        if meta.get("layout") == FERRON:
+            require(not any(n.startswith(BR) for n in hashes), "Ferron bundles must not contain internal variants.")
+        else:
+            require("layout" not in meta and any(n.startswith(BR + "assets/") for n in hashes),
+                    "Unknown release layout or missing Brotli assets.")
         files = {n: z.read(n) for n in hashes}
         require(all(digest(b) == hashes[n] for n, b in files.items()), "Release file checksum mismatch.")
         return meta, files
@@ -191,6 +196,7 @@ def transaction(root, storage, txid, operation, *, expected=None, baseline=None)
         archive = checked(tx / "site.zip")
         require(archive.is_file() and archive.stat().st_size <= MAX_SIZE, "Missing or oversized release bundle.")
         meta, files = bundle(archive.read_bytes(), expected)
+        require(meta.get("layout") != FERRON, "Use the staged Windows Ferron release manager.")
         static = sorted(n for n in files if n.removeprefix(BR) not in MUTABLE)
         for n in static:
             require(file_hash(join(root, n)) in (None, meta["files"][n]),

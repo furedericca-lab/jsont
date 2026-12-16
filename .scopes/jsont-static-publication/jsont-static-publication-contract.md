@@ -63,3 +63,23 @@ A real production publication is a separate acceptance step. Old asset retention
 
 - Holding the 56 files and manifest from the `f062995` baseline constant, replacing ZIP storage with level-9 DEFLATE for the manifest and originals reduced the archive from 4,654,117 to 2,525,244 bytes (45.74%). The Brotli variants were stored as-is. Both packages passed the existing validator and yielded identical file maps, including the notices. This saving applies to the operator's upload only.
 - The isolated editor and query-loader build produced 50 release files: 4,611,512 bytes in a stored ZIP or 2,505,824 bytes with the same optimization. These comparisons used a fixed commit field for sizing, not a release revision. All nine publisher tests passed locally, including extraction and application in a temporary directory. No live host was contacted or changed.
+
+
+### Ferron-HA publication profile
+
+Seoul now uses both production and mesh Ferron-HA listeners pointing to the same
+web root. Validate both root declarations, reject mutable-file sidecars, and
+keep journal/rollback outside the web root. Install original files only;
+Ferron negotiates response compression. Do not replace the Ferron service,
+touch certificate or DoH settings, or publish additional legacy variants.
+Check both public entrypoint hashes and negotiated asset bytes; new variant
+paths must return 404. Retain old fingerprinted assets and legacy bytes.
+
+
+The 2026-12-17 Seoul deployment used a staged Ferron release after in-place
+updates failed validation and rolled back. Both Windows listeners switched to
+the independently verified `ccfcf06` release with about 3.3 seconds of service
+transition. The former site root is retained as the previous slot. Both
+public entrypoint hashes matched after targeted EdgeOne cache invalidation,
+and Brotli, gzip and anonymous DoH denial passed. Authenticated DoH and XHTTP
+were not retested. No changes were made to TLS material or DNS.

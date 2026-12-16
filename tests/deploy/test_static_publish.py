@@ -10,6 +10,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import deploy_seoul
+import ferron_windows_release as ferron
 import static_publish as publish
 
 
@@ -143,6 +144,41 @@ class PublishTests(unittest.TestCase):
         conf.write_text("http {\n  root /elsewhere;\n}\n")
         with self.assertRaisesRegex(ValueError, "matching Nginx"):
             publish.inspect(self.site, self.storage, conf)
+
+    def test_ferron_bundle_has_only_originals_and_rejects_in_place_publish(self):
+        legacy = make_bundle()
+        meta, files = publish.bundle(legacy, publish.digest(legacy))
+        data, manifest, originals = deploy_seoul.package(meta["commit"], files, publish.FERRON)
+        self.assertEqual(manifest["layout"], publish.FERRON)
+        self.assertEqual(originals, {n: b for n, b in files.items() if not n.startswith(publish.BR)})
+        with self.assertRaisesRegex(ValueError, "staged Windows Ferron"):
+            self.apply(data)
+        self.assertEqual(publish.inspect(self.site, self.storage), self.baseline)
+
+    def test_ferron_stage_copies_old_assets_and_refuses_diverged_roots(self):
+        old = self.site.with_name("site-" + "a" * 40)
+        self.site.rename(old)
+        confs = [old.parent / n for n in ("seoul.conf", "mesh.conf")]
+        for conf in confs:
+            conf.write_text(f'host {{\n    root "{old.as_posix()}"\n}}\n')
+        meta, files = publish.bundle(make_bundle(), publish.digest(make_bundle()))
+        data, _, _ = deploy_seoul.package(meta["commit"], files, publish.FERRON)
+        (self.tx / "site.zip").write_bytes(data)
+        with patch.object(ferron, "NODE", old.parent), patch.object(ferron, "CONFIGS", confs), \
+                patch.object(ferron, "LOCK", self.storage / "lock"), \
+                patch.object(ferron, "validate_config") as validate:
+            confs[1].write_text(f'root "{old.parent.as_posix()}/site-{"c" * 40}"\n')
+            with self.assertRaisesRegex(ValueError, "roots disagree"):
+                ferron.selected(confs)
+            confs[1].write_text(confs[0].read_text())
+            with patch.object(ferron, "selected", return_value=old):
+                result = ferron.staged(self.tx, publish.digest(data))
+            self.assertEqual(result["phase"], "staged")
+            validate.assert_called()
+        new = Path(result["current"])
+        self.assertEqual((new / "assets/old-AbCd123_.js").read_bytes(), b"last release asset")
+        self.assertFalse((new / publish.BR).exists())
+        self.assertEqual((old / "index.html").read_bytes(), b"old home")
 
     def test_symlink_path_is_rejected_on_posix(self):
         if sys.platform == "win32":

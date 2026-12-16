@@ -27,17 +27,52 @@ Measure startup separately from disk usage. `npm run test:e2e` records the workb
 
 ## Publish a static release
 
-Run the Python publisher from the operator machine (Python 3.12+, Git, Node/npm, curl with Brotli support, and the configured `ok-skill spica-remote` SSH/SFTP target). The serving host needs only Python 3.11+ for publication and its existing static web server. The publisher does not use PowerShell or reload Nginx.
+### Seoul Windows, Ferron-HA
+
+Use `scripts/ferron_windows_release.py` for production site cutovers. Build a
+pinned originals-only ZIP with `deploy_seoul.py build --profile ferron-dynamic`.
+From Spica, create a fresh private transaction, then transfer that ZIP
+as `site.zip` and the Windows helper and `static_publish.py` together.
+Verify the helper hashes after SFTP. Run these on the saved Seoul target,
+with the helper installed inside that transaction:
+
+```text
+python -B ferron_windows_release.py stage <tx> --sha256 <zip-sha256>
+python -B ferron_windows_release.py activate <tx>
+python -B ferron_windows_release.py status <tx>
+python -B ferron_windows_release.py confirm <tx>
+```
+
+Stage while live; native Ferron validation and candidate hashes must pass.
+Approve the short shared-ingress outage, arm a SYSTEM scheduled `restore` guard,
+then launch `activate` detached under Task Scheduler. Validate both listeners
+and run `deploy_seoul.py verify --archive <zip> --sha256 <zip-sha256>
+--fresh --spica-public-proxy` from Spica before `confirm`. This checks both HTML
+hashes, Brotli/gzip asset hashes, and the expected 404s. Invalidate only the
+homepage and embed CDN URLs, then repeat without `--fresh` to verify the
+ordinary cached URL path. Cancel the guard only after reading back the confirmed state.
+`restore` handles an unconfirmed switch and leaves a confirmed release alone.
+`rollback` is an explicit operator action for the confirmed active transaction;
+it briefly restarts the same listeners, so obtain the same outage approval.
+The current and previous slots are recorded separately; do not prune unknown
+directories or touch certificate, DNS, or Xray configuration.
+
+### In-place and legacy publishing
+
+
+Run the Python publisher from the operator machine (Python 3.12+, Git, Node/npm, curl with Brotli support, and the configured `ok-skill spica-remote` SSH/SFTP target). The serving host needs only Python 3.11+ for publication and its existing static web server. This in-place path is for legacy or custom targets only. The staged Ferron process above uses private transaction storage under `C:/ProgramData/FerronHA/jsont-publications`. The publisher does not use PowerShell or reload Nginx.
 
 ~~~sh
-python3 scripts/deploy_seoul.py preflight
+python3 scripts/deploy_seoul.py preflight --profile legacy-nginx
 python3 scripts/deploy_seoul.py build --commit <full-sha> --output /tmp/jsont.zip
-python3 scripts/deploy_seoul.py deploy --commit <full-sha> --apply
-python3 scripts/deploy_seoul.py status --tx <transaction-id>
-python3 scripts/deploy_seoul.py rollback --tx <transaction-id> --apply
+python3 scripts/deploy_seoul.py deploy --profile legacy-nginx --commit <full-sha> --apply
+python3 scripts/deploy_seoul.py status --profile legacy-nginx --tx <transaction-id>
+python3 scripts/deploy_seoul.py rollback --profile legacy-nginx --tx <transaction-id> --apply
 ~~~
 
-`preflight` is read-only. `build` packages locally; `deploy` builds the selected commit from a fresh Git archive using `npm ci`, so uncommitted edits are not published. The ZIP deflates the manifest, originals and license notices, and stores the precompressed Brotli variants unchanged. This reduces release transfer size without changing HTTP negotiation or the files served. An explicit deployment validates the archive checksum and every file before it writes to the site. It adds fingerprinted assets first, then atomically replaces each changed entrypoint or notice. It verifies the homepage and embed over public HTTPS and, on Seoul, verifies Brotli preference, gzip fallback, and the inaccessible internal variants path. A failed public check triggers rollback. Use the transaction and commit to identify the deployment, not the static folder's historical name.
+`preflight` is read-only. `build` packages locally; `deploy` builds the selected commit from a fresh Git archive using `npm ci`, so uncommitted edits are not published. The ZIP deflates the manifest, originals and license notices, and stores the precompressed Brotli variants unchanged. This reduces release transfer size without changing HTTP negotiation or the files served. An explicit deployment validates the archive checksum and every file before it writes to the site. It adds fingerprinted assets first, then atomically replaces each changed entrypoint or notice. It verifies the homepage and embed over public HTTPS and, on Seoul, verifies Brotli preference, gzip fallback, and that no internal variant of the new asset is reachable. A failed public check triggers rollback. Use the transaction and commit to identify the deployment, not the static folder's historical name.
+
+Add `--spica-public-proxy` to use Spica’s verified loopback proxy for the public checks when its direct DNS path is unavailable. The historical Nginx layout is opt-in with `--profile legacy-nginx`.
 
 For a Linux destination, use the same command with a saved `--target`, platform paths for `--site-root` and `--transactions`, `--remote-python python3`, and the site's HTTPS `--url`. Add `--nginx-conf` to require the configured static root and `--expect-compression` to require the same Brotli/gzip policy. The roots must already exist on the same filesystem and must not overlap. The web root must already serve both entrypoints. Use dedicated private transaction storage outside the web root. Pass the same target options for status and rollback.
 
